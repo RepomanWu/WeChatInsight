@@ -35,6 +35,129 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+/* ---------- 全局任务进度浮窗（taskHud） ----------
+ *  任何页面调用 trackTask(jobId, {label, meta, steps, onDone}) 即可在右下角
+ *  显示统一的炫酷进度卡片：流光进度条 + 步骤分段 + 实时百分比 + 脉冲光晕。
+ *  原 pollJob 继续可用，二者互不干扰。
+ */
+const KIND_LABEL = {sync:'同步消息', sync_all:'同步全部', backup:'备份', cache_clean:'缓存清理',
+  image_export:'图片导出', hard_delete:'彻底删除', image_key:'获取密钥', schedule_run:'定时任务'};
+const _taskHud = {el:null, timer:null, job:null, opts:null};
+
+function _hudEl(){
+  if (_taskHud.el) return _taskHud.el;
+  const el = document.createElement('div');
+  el.className = 'task-hud';
+  el.innerHTML = `
+    <div class="th-glow"></div>
+    <div class="th-head">
+      <div class="th-spin"></div>
+      <div class="th-title">任务进行中</div>
+      <div class="th-pct">0%</div>
+      <span class="th-close" title="收起">×</span>
+    </div>
+    <div class="th-steps"></div>
+    <div class="th-bar"><div></div></div>
+    <div class="th-meta">等待开始…</div>
+    <div class="th-foot">
+      <a class="btn small" href="/jobs" target="_blank">任务中心</a>
+      <button type="button" class="btn small danger" data-nolock="1">取消任务</button>
+    </div>`;
+  document.body.appendChild(el);
+  el.querySelector('.th-close').onclick = () => el.classList.remove('show');
+  el.querySelector('.th-foot .danger').onclick = async () => {
+    if (!_taskHud.job) return;
+    try { await api('/api/jobs/' + _taskHud.job + '/cancel', {method:'POST', body:{}}); toast('已请求取消'); }
+    catch(e){ toast(e.message); }
+  };
+  _taskHud.el = el;
+  return el;
+}
+
+function _hudPct(j){
+  const p = j.progress || {};
+  if (p.total && p.done != null) return Math.min(99, Math.round(p.done / p.total * 100));
+  if (p.step_total) return Math.min(99, Math.round(((p.step_index || 1) - 1) / p.step_total * 100 + 6));
+  if (p.group_total) return Math.min(99, Math.round(((p.group_index || 1) - 1) / p.group_total * 100));
+  if (j.state === 'queued') return 0;
+  return 8;
+}
+
+function _hudSteps(j){
+  const p = j.progress || {};
+  const steps = Array.isArray(p.steps) ? p.steps : [];
+  const box = _hudEl().querySelector('.th-steps');
+  if (!steps.length) { box.style.display = 'none'; return; }
+  box.style.display = 'flex';
+  box.innerHTML = steps.map(s => {
+    const st = s.state || 'pending';
+    const cls = st === 'done' ? 'done' : (st === 'running' ? 'running' : (st === 'failed' ? 'failed' : ''));
+    return `<div class="th-step ${cls}" title="${esc(s.label || '')}"></div>`;
+  }).join('');
+}
+
+function _hudMeta(j, opts){
+  const p = j.progress || {};
+  const s = p.stats || {};
+  const parts = [];
+  if (p.step_label) parts.push(p.step_label);
+  if (p.group && p.group_total) parts.push(`${p.group} (${p.group_index}/${p.group_total})`);
+  else if (p.group) parts.push(p.group);
+  if (p.total && p.done != null) parts.push(`${p.done}/${p.total}`);
+  for (const [k, l] of [['verified','成功'],['failed','失败'],['skipped','跳过'],['deleted','删除'],
+                        ['inserted','入库'],['scanned','扫描'],['backed_up','已备份'],['ok','成功']]) {
+    if (s[k] != null && !parts.some(x => x.startsWith(l))) parts.push(`${l} ${s[k]}`);
+  }
+  if (s.scanned_mb != null) parts.push(`已扫 ${s.scanned_mb} MB`);
+  else if (p.scanned_mb != null) parts.push(`已扫 ${p.scanned_mb} MB`);
+  if (p.shard) parts.push(String(p.shard));
+  if (!parts.length) parts.push(j.state === 'queued' ? '排队中…' : (j.message || '处理中…'));
+  return parts.join(' · ');
+}
+
+function trackTask(jobId, opts = {}){
+  const el = _hudEl();
+  el.classList.remove('done','failed');
+  el.classList.add('show');
+  el.querySelector('.th-title').textContent = opts.label || '任务进行中';
+  el.querySelector('.th-bar > div').style.width = '0%';
+  if (_taskHud.timer) clearInterval(_taskHud.timer);
+  _taskHud.job = jobId; _taskHud.opts = opts;
+
+  const tick = async () => {
+    let j;
+    try { j = await api('/api/jobs/' + jobId); }
+    catch(e){ clearInterval(_taskHud.timer); return; }
+    const p = j.progress || {};
+    const pct = _hudPct(j);
+    el.querySelector('.th-pct').textContent = pct + '%';
+    const bar = el.querySelector('.th-bar');
+    const indet = !(p.total || p.step_total || p.group_total) && j.state === 'running';
+    bar.classList.toggle('indet', indet);
+    if (!indet) bar.firstElementChild.style.width = pct + '%';
+    _hudSteps(j);
+    el.querySelector('.th-meta').textContent = _hudMeta(j, opts);
+    el.querySelector('.th-title').textContent = (p.step_label ? (opts.label || '任务') : (KIND_LABEL[j.kind] || opts.label || '任务'));
+    if (j.state === 'completed' || j.state === 'failed') {
+      clearInterval(_taskHud.timer); _taskHud.timer = null;
+      el.querySelector('.th-pct').textContent = j.state === 'completed' ? '100%' : '!';
+      el.querySelector('.th-bar').classList.remove('indet');
+      el.querySelector('.th-bar > div').style.width = j.state === 'completed' ? '100%' : pct + '%';
+      el.classList.add(j.state === 'completed' ? 'done' : 'failed');
+      el.querySelector('.th-title').textContent = j.state === 'completed' ? (opts.doneLabel || '任务完成') : '任务失败';
+      el.querySelector('.th-meta').textContent = j.state === 'completed'
+        ? (opts.doneMeta || '已结束') : ((j.message || '').split('\n')[0].slice(0, 160));
+      el.querySelector('.th-foot .danger').style.display = 'none';
+      if (opts.onDone) opts.onDone(j);
+      // 完成后停留一会儿自动收起（失败停留更久便于看清原因）
+      setTimeout(() => el.classList.remove('show'), j.state === 'completed' ? 3200 : 9000);
+      setTimeout(() => { el.querySelector('.th-foot .danger').style.display = ''; el.classList.remove('done','failed'); }, 10000);
+    }
+  };
+  tick();
+  _taskHud.timer = setInterval(tick, 1200);
+}
+
 function pollJob(jobId, onUpdate, onDone) {
   const timer = setInterval(async () => {
     try {

@@ -377,9 +377,11 @@ async function startBackup(){
   try {
     const r2 = await api('/api/backup', {method:'POST', body});
     const box = $('bProg'), bar = box.firstElementChild;
-    box.style.display='block'; bar.style.width='2%';
+    box.style.display='block'; box.classList.remove('indet'); bar.style.width='2%';
     $('bMsg').textContent = `已提交：${scope} · ${rangeLabel()}${dry ? '（演练）' : ''}`;
-    track(r2.job_id, bar, '备份');
+    track(r2.job_id, bar, dry ? '备份演练' : '备份');
+    trackTask(r2.job_id, {label: dry ? '备份演练' : '备份媒体',
+      doneMeta: '备份任务已结束', doneLabel: dry ? '演练完成' : '备份完成'});
   } catch(e){ toast(e.message); }
 }
 function stepTip(p){
@@ -387,13 +389,17 @@ function stepTip(p){
   return `（第 ${p.step_index||1}/${p.step_total||1} 步 · ${p.step_label}）`;
 }
 function track(jobId, bar, label){
+  const box = bar.parentElement;
   pollJob(jobId, j=>{
     const p = j.progress || {}, s = p.stats || {};
-    if (p.total) bar.style.width = Math.min(96, p.done/p.total*100)+'%';
+    const indet = !(p.total || p.step_total) && j.state === 'running';
+    box.classList.toggle('indet', indet);
+    if (p.total && !indet) bar.style.width = Math.min(96, p.done/p.total*100)+'%';
     $('bMsg').textContent = `${label}${stepTip(p)} ${p.group||''} ${p.done||0}/${p.total||0} · 已备份 ${s.verified||0} · 失败 ${s.failed||0}` + (s.skipped_unpreviewable ? ` · 跳过特殊格式 ${s.skipped_unpreviewable}` : '');
   }, j=>{
-    bar.style.width='100%';
-    if(j.state==='completed'){ toast('任务完成'); setTimeout(()=>location.reload(),900); }
+    box.classList.remove('indet');
+    bar.style.width = j.state === 'completed' ? '100%' : bar.style.width;
+    if(j.state==='completed'){ toast('任务完成'); setTimeout(()=>location.reload(),3400); }
     else toast('任务失败：'+(j.message||'').split('\n')[0],7000);
   });
 }
@@ -443,6 +449,18 @@ async function getKey(){
   try{
     const res = await api('/api/media/image-key', {method:'POST', body:{timeout:180}});
     if (!res || res.job_id == null){ st.textContent = '密钥状态：获取失败'; return toast((res&&res.hint)||'未获取到密钥', 8000); }
+    trackTask(res.job_id, {label: '扫描微信内存获取图片密钥', doneLabel: '密钥获取成功',
+      doneMeta: '密钥已缓存，之后可离线解密',
+      onDone: j => {
+        if (j.state === 'completed'){
+          const r = (j.progress && j.progress.result) || {};
+          st.textContent = '密钥状态：已获取 ' + (r.masked||'') + '（已缓存）';
+          toast('图片密钥获取成功');
+        } else {
+          st.textContent = '密钥状态：未获取到';
+          toast('未获取到密钥：请保持微信登录，在聊天中点开一张图片看大图后再重试', 9000);
+        }
+      }});
     pollJob(res.job_id, j=>{
       const p = j.progress || {};
       if (p.scanned_mb != null){
@@ -450,16 +468,7 @@ async function getKey(){
       } else {
         st.textContent = '扫描中…请保持微信大图打开';
       }
-    }, j=>{
-      if (j.state === 'completed'){
-        const r = (j.progress && j.progress.result) || {};
-        st.textContent = '密钥状态：已获取 ' + (r.masked||'') + '（已缓存）';
-        toast('图片密钥获取成功');
-      } else {
-        st.textContent = '密钥状态：未获取到';
-        toast('未获取到密钥：请保持微信登录，在聊天中点开一张图片看大图后再重试', 9000);
-      }
-    });
+    }, ()=>{});
   }catch(e){ st.textContent = '密钥状态：获取失败'; toast(e.message, 8000); }
 }
 async function listImages(){
@@ -514,19 +523,23 @@ async function exportImages(){
   const target = $('pTarget').value.trim();
   if (!target) return toast('请填写导出目录');
   const box = $('pProg'), bar = box.firstElementChild;
-  box.style.display = 'block'; bar.style.width = '0%';
+  box.style.display = 'block'; box.classList.remove('indet'); bar.style.width = '0%';
   $('pMsg').textContent = '提交导出任务…';
   try{
     const body = {group_id: gid ? Number(gid) : null, target_dir: target};
     if (r.start != null) body.start_ts = r.start;
     if (r.end != null) body.end_ts = r.end;
     const res = await api('/api/media/export-images', {method:'POST', body});
+    trackTask(res.job_id, {label: '导出图片', doneLabel: '导出完成', doneMeta: `导出目录：${target}`});
     pollJob(res.job_id, j=>{
       const p = j.progress || {}, s = p.stats || {};
-      if (p.total) bar.style.width = Math.min(96, p.done/p.total*100)+'%';
+      const indet = !(p.total || p.step_total) && j.state === 'running';
+      box.classList.toggle('indet', indet);
+      if (p.total && !indet) bar.style.width = Math.min(96, p.done/p.total*100)+'%';
       $('pMsg').textContent = `导出${stepTip(p)} ${p.group||''} ${p.done||0}/${p.total||0} · 成功 ${s.ok||0} · 跳过 ${s.skipped||0} · 失败 ${s.failed||0} · 不支持 ${s.unsupported||0}`;
     }, j=>{
-      bar.style.width = '100%';
+      box.classList.remove('indet');
+      bar.style.width = j.state === 'completed' ? '100%' : bar.style.width;
       if (j.state === 'completed'){
         const s = (j.progress && j.progress.result) || {};
         $('pMsg').textContent = '导出完成 → ' + (s.target || target);
@@ -558,8 +571,8 @@ async function cacheClean(){
   const body = {group_id: gid ? Number(gid) : null, include_global: $('cGlobal').checked, dry_run:false};
   try{
     const r = await api('/api/cache/clean', {method:'POST', body});
-    toast('清理任务已提交');
-    pollJob(r.job_id, null, j=>{ if(j.state==='completed'){ toast('清理完成'); setTimeout(()=>location.reload(),800);} else toast('清理失败：'+(j.message||''),6000); });
+    trackTask(r.job_id, {label: '清理缓存', doneLabel: '清理完成', doneMeta: '缓存已移入隔离区',
+      onDone: j => { if(j.state==='completed'){ toast('清理完成'); setTimeout(()=>location.reload(),3400);} else toast('清理失败：'+(j.message||''),6000); }});
   }catch(e){ toast(e.message); }
 }
 
@@ -639,24 +652,31 @@ async function hardDelete(){
   try{
     const r = await api('/api/hard-delete', {method:'POST', body});
     const box = $('hProg'), bar = box.firstElementChild;
-    box.style.display='block'; bar.style.width='0%';
+    box.style.display='block'; box.classList.remove('indet'); bar.style.width='0%';
     $('hMsg').textContent = '已提交，开始强制备份…';
+    trackTask(r.job_id, {label: `彻底删除「${name}」`, doneLabel: '彻底删除完成',
+      doneMeta: '本机媒体与入库数据已清除',
+      onDone: j => {
+        if (j.state === 'completed'){
+          const s = (j.progress && j.progress.result) || {};
+          $('hMsg').textContent = `完成：删除媒体 ${s.deleted||0} 个，入库消息 ${s.messages_deleted||0} 条；备份目录 ${s.target_dir||target}`;
+          toast('彻底删除完成');
+          setTimeout(()=>location.reload(), 3400);
+        } else {
+          toast('彻底删除失败：'+((j.message||'').split('\n')[0]), 9000);
+        }
+      }});
     pollJob(r.job_id, j=>{
       const p = j.progress || {}, s = p.stats || {};
-      if (p.total) bar.style.width = Math.min(96, p.done/p.total*100)+'%';
+      const indet = !(p.total || p.step_total) && j.state === 'running';
+      box.classList.toggle('indet', indet);
+      if (p.total && !indet) bar.style.width = Math.min(96, p.done/p.total*100)+'%';
       const phase = p.step_label || (p.phase === 'delete' ? '永久删除' : '强制备份校验');
       const pos = p.step_total ? `（第 ${p.step_index||1}/${p.step_total} 步）` : '';
       $('hMsg').textContent = `${phase}${pos} ${p.done||0}/${p.total||0} · 已备份 ${s.backed_up||0} · 已删除 ${s.deleted||0}`;
     }, j=>{
-      bar.style.width = '100%';
-      if (j.state === 'completed'){
-        const s = (j.progress && j.progress.result) || {};
-        $('hMsg').textContent = `完成：删除媒体 ${s.deleted||0} 个，入库消息 ${s.messages_deleted||0} 条；备份目录 ${s.target_dir||target}`;
-        toast('彻底删除完成');
-        setTimeout(()=>location.reload(), 1500);
-      } else {
-        toast('彻底删除失败：'+((j.message||'').split('\n')[0]), 9000);
-      }
+      box.classList.remove('indet');
+      bar.style.width = j.state === 'completed' ? '100%' : bar.style.width;
     });
   }catch(e){ toast(e.message, 8000); }
 }

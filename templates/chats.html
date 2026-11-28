@@ -337,16 +337,19 @@ function trackJob(jobId, label){
   // 记住任务，刷新/重进页面后自动接着显示进度
   try { sessionStorage.setItem('wci_job', JSON.stringify({id: jobId, label: label})); } catch(e){}
   const box = document.getElementById('syncProg'), bar = box.firstElementChild;
-  box.style.display = 'block'; bar.style.width = '2%';
+  box.style.display = 'block'; box.classList.remove('indet'); bar.style.width = '2%';
   document.getElementById('syncMsg').textContent = label + '已提交，等待开始…';
   const clearJob = () => { try { sessionStorage.removeItem('wci_job'); } catch(e){} };
+  trackTask(jobId, {label, doneLabel: '同步完成', doneMeta: '消息已入库'});
   pollJob(jobId, j => {
     const p = j.progress || {};
     const sp = p.step_total ? ` · 第 ${p.step_index || 1}/${p.step_total} 步 ${p.step_label || ''}` : '';
+    const indet = !(p.total || p.step_total || p.group_total) && j.state === 'running';
+    box.classList.toggle('indet', indet);
     if (p.phase === 'decrypt') {
       document.getElementById('syncMsg').textContent =
         `刷新解密消息库 ${p.shard}（${p.index}/${p.total}）${sp}`;
-      bar.style.width = Math.min(20, 5 + (p.index || 0) * 3) + '%';
+      if (!indet) bar.style.width = Math.min(20, 5 + (p.index || 0) * 3) + '%';
       return;
     }
     if (p.phase === 'group') {
@@ -357,15 +360,16 @@ function trackJob(jobId, label){
     }
     const n = p.scanned || 0;
     document.getElementById('syncMsg').textContent = label + sp + ' ' + n + ' 条已扫描 / ' + (p.inserted || 0) + ' 条入库';
-    bar.style.width = Math.min(95, 5 + n / 50) + '%';
+    if (!indet) bar.style.width = Math.min(95, 5 + n / 50) + '%';
   }, j => {
     clearJob();
-    bar.style.width = '100%';
+    box.classList.remove('indet');
+    bar.style.width = j.state === 'completed' ? '100%' : bar.style.width;
     const res = (j.progress || {}).result || {};
     if (j.state === 'completed') {
       const extra = res.groups ? `（${res.groups} 个会话，入库 ${res.inserted || 0} 条）` : '';
       toast('同步完成' + extra);
-      setTimeout(() => { sessionStorage.setItem('wci_scroll', String(window.scrollY)); location.reload(); }, 900);
+      setTimeout(() => { sessionStorage.setItem('wci_scroll', String(window.scrollY)); location.reload(); }, 3400);
     }
     else toast('同步失败：' + (j.message || ''), 6000);
   });

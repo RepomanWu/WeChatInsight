@@ -222,9 +222,82 @@ tr:last-child td{border-bottom:none}
 .toast{position:fixed;right:22px;bottom:22px;background:rgba(15,23,38,.96);color:#fff;padding:11px 18px;border-radius:11px;font-size:13px;opacity:0;transform:translateY(10px);transition:.24s;z-index:80;max-width:420px;box-shadow:0 18px 40px -16px rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.08)}
 .toast.show{opacity:1;transform:none}
 
-/* 进度 */
-.progress{height:7px;background:#e9eef5;border-radius:5px;overflow:hidden;margin-top:10px}
-.progress > div{height:100%;background:linear-gradient(90deg,var(--pri),var(--pri-2));width:0;border-radius:5px;transition:width .3s ease}
+/* 进度（内嵌细条，升级为流光渐变 + 光晕） */
+.progress{position:relative;height:8px;background:#e9eef5;border-radius:6px;overflow:hidden;margin-top:10px}
+.progress > div{
+  position:relative;height:100%;width:0;border-radius:6px;
+  background:linear-gradient(90deg,var(--pri),var(--pri-2) 50%,#a78bfa,var(--pri));
+  background-size:200% 100%;animation:flowMove 2.4s linear infinite;
+  transition:width .45s cubic-bezier(.22,1,.36,1);
+  box-shadow:0 0 10px rgba(109,132,255,.55),0 0 4px rgba(109,132,255,.4);
+}
+.progress > div::after{
+  content:'';position:absolute;inset:0;border-radius:inherit;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);
+  transform:translateX(-100%);animation:shine 1.8s ease-in-out infinite;
+}
+.progress.indet > div{width:30% !important;animation:indet 1.4s ease-in-out infinite}
+@keyframes flowMove{to{background-position:-200% 0}}
+@keyframes shine{to{transform:translateX(100%)}}
+@keyframes indet{0%{margin-left:-30%}100%{margin-left:100%}}
+
+/* ============ 全局任务进度浮窗 ============ */
+.task-hud{
+  position:fixed;right:22px;bottom:22px;z-index:70;width:340px;max-width:calc(100vw - 32px);
+  background:rgba(13,20,33,.92);backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px) saturate(150%);
+  border:1px solid rgba(157,180,255,.22);border-radius:16px;padding:14px 16px 16px;color:#e6ecf7;
+  box-shadow:0 24px 60px -20px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.08);
+  transform:translateY(20px) scale(.96);opacity:0;pointer-events:none;
+  transition:transform .35s cubic-bezier(.22,1.4,.36,1),opacity .3s ease;
+}
+.task-hud.show{transform:none;opacity:1;pointer-events:auto}
+.task-hud .th-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.task-hud .th-spin{
+  width:26px;height:26px;border-radius:50%;flex:none;position:relative;
+  background:conic-gradient(from 0deg,var(--pri-2),#a78bfa,var(--pri),var(--pri-2));
+  animation:spin 1.1s linear infinite;
+  -webkit-mask:radial-gradient(circle at center,transparent 55%,#000 56%);
+  mask:radial-gradient(circle at center,transparent 55%,#000 56%);
+}
+.task-hud.done .th-spin{animation:none;background:conic-gradient(var(--ok),var(--ok));opacity:.9}
+.task-hud.failed .th-spin{animation:none;background:conic-gradient(var(--danger),var(--danger));opacity:.9}
+@keyframes spin{to{transform:rotate(360deg)}}
+.task-hud .th-title{font-size:13.5px;font-weight:750;color:#fff;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-hud .th-pct{font-size:20px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums;letter-spacing:-.02em;
+  background:linear-gradient(135deg,#fff,#c9d6ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.task-hud .th-steps{display:flex;gap:4px;margin-bottom:8px}
+.task-hud .th-step{flex:1;height:4px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden;position:relative}
+.task-hud .th-step.done{background:linear-gradient(90deg,var(--ok),#4ade80)}
+.task-hud .th-step.running{background:linear-gradient(90deg,var(--pri),var(--pri-2));background-size:200% 100%;animation:flowMove 1.5s linear infinite;box-shadow:0 0 8px rgba(109,132,255,.6)}
+.task-hud .th-bar{height:10px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden;position:relative;margin-bottom:9px}
+.task-hud .th-bar > div{
+  height:100%;width:0;border-radius:6px;transition:width .5s cubic-bezier(.22,1,.36,1);
+  background:linear-gradient(90deg,var(--pri),var(--pri-2) 40%,#a78bfa 70%,#f472b6,var(--pri));
+  background-size:300% 100%;animation:flowMove 3s linear infinite;
+  box-shadow:0 0 14px rgba(109,132,255,.8),0 0 6px rgba(167,139,250,.6);
+}
+.task-hud .th-bar > div::after{
+  content:'';position:absolute;inset:0;border-radius:inherit;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.7),transparent);
+  transform:translateX(-100%);animation:shine 2s ease-in-out infinite;
+}
+.task-hud .th-bar.indet > div{width:35% !important;animation:indet 1.4s ease-in-out infinite,flowMove 3s linear infinite}
+.task-hud .th-meta{font-size:11.5px;color:#9fb0cc;line-height:1.55;max-height:54px;overflow:auto;word-break:break-all}
+.task-hud .th-foot{display:flex;align-items:center;justify-content:space-between;margin-top:10px;gap:8px}
+.task-hud .th-foot .btn{padding:5px 12px;font-size:11.5px;background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.14);color:#dbe4f5}
+.task-hud .th-foot .btn:hover{background:rgba(255,255,255,.16)}
+.task-hud .th-foot .btn.danger{background:rgba(220,50,50,.25);border-color:rgba(220,50,50,.4);color:#ffb4ad}
+.task-hud .th-close{cursor:pointer;color:#7e8da6;font-size:16px;line-height:1;padding:0 2px}
+.task-hud .th-close:hover{color:#fff}
+.task-hud .th-glow{
+  position:absolute;inset:-40px;border-radius:inherit;pointer-events:none;opacity:.35;z-index:-1;
+  background:radial-gradient(60% 80% at 50% 100%,rgba(109,132,255,.35),transparent 70%);
+  animation:thPulse 2.6s ease-in-out infinite;
+}
+@keyframes thPulse{0%,100%{opacity:.2;transform:scale(.95)}50%{opacity:.5;transform:scale(1.05)}}
+.task-hud.done .th-glow{background:radial-gradient(60% 80% at 50% 100%,rgba(15,138,99,.4),transparent 70%);animation:none}
+.task-hud.failed .th-glow{background:radial-gradient(60% 80% at 50% 100%,rgba(192,54,44,.4),transparent 70%);animation:none}
+@media(max-width:640px){.task-hud{right:12px;bottom:12px;width:calc(100vw - 24px)}}
 
 /* KV */
 .kv{display:grid;grid-template-columns:120px 1fr;gap:8px 12px;font-size:13px}

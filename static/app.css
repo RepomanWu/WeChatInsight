@@ -160,8 +160,38 @@ tr:last-child td{border-bottom:none}
   background:linear-gradient(135deg,var(--pri-soft),#f0f3ff);box-shadow:inset 0 0 0 1px #e2e9ff}
 
 /* 分页控件 */
-.pager{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:14px}
-.pager .btn{padding:6px 12px}
+/* ============ 统一分页器（.pg） ============ */
+.pg{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:16px;
+  padding:12px 16px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-sm)}
+.pg-info{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pg-info b{color:var(--ink);font-weight:700}
+.pg-ctrl{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center}
+.pg button{
+  min-width:34px;height:34px;padding:0 10px;border:1px solid var(--line);background:#fff;color:var(--ink);
+  border-radius:9px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;
+  transition:all .16s cubic-bezier(.34,1.4,.64,1);display:inline-flex;align-items:center;justify-content:center;
+}
+.pg button:hover:not(:disabled):not(.on){border-color:var(--pri);color:var(--pri);background:var(--pri-soft);transform:translateY(-1px)}
+.pg button.on{background:linear-gradient(135deg,var(--pri),var(--pri-2));border-color:transparent;color:#fff;
+  box-shadow:0 6px 16px -6px rgba(59,92,240,.7);cursor:default}
+.pg button:disabled{opacity:.4;cursor:not-allowed}
+.pg .ellipsis{border:none;background:transparent;cursor:default;color:var(--muted);min-width:24px;display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;padding:0 2px}
+.pg-jump{display:flex;align-items:center;gap:6px;margin-left:8px}
+.pg-jump input{width:58px;height:34px;padding:0 8px;border:1px solid var(--line);border-radius:9px;font-size:12.5px;text-align:center;font-family:inherit}
+.pg-jump input:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3px var(--pri-soft)}
+.pg-jump .btn{padding:0 12px;height:34px;font-size:12px}
+.pg-size{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.pg-size select{width:auto;padding:6px 28px 6px 10px;font-size:12px;height:34px;border-radius:9px}
+.pg-size select option{color:var(--ink)}
+.pg.nav-only{background:transparent;border:none;box-shadow:none;padding:0;margin-top:14px}
+.pg.nav-only .pg-ctrl{width:100%}
+@media(max-width:640px){
+  .pg{padding:10px 12px}
+  .pg-info{width:100%;text-align:center}
+  .pg-jump{display:none}
+  .pg-size{display:none}
+  .pg-ctrl{width:100%}
+}
 
 /* 步骤条 / 分步引导 */
 .steps{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-top:4px}

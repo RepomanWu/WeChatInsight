@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+﻿{% extends "base.html" %}
 {% block title %}任务中心 · WeChatInsight{% endblock %}
 {% block content %}
 <div class="head"><div><h1>任务中心</h1><p>同步、备份、缓存清理都在后台线程执行，同一时间只允许一个变更任务</p></div>
@@ -47,14 +47,8 @@
     </tbody>
   </table>
   </div>
-  {% if pages > 1 %}
-  <div class="row" style="justify-content:flex-end;margin-top:12px">
-    <button class="btn small" data-nolock="1" {{ 'disabled' if page <= 1 }} onclick="location.href='?page={{ page - 1 }}'">上一页</button>
-    <span class="small muted">第 {{ page }} / {{ pages }} 页</span>
-    <button class="btn small" data-nolock="1" {{ 'disabled' if page >= pages }} onclick="location.href='?page={{ page + 1 }}'">下一页</button>
-  </div>
-  {% endif %}
-  {% else %}<div class="empty-state"><div class="es-icon">∅</div><div class="es-text">还没有任务</div></div>{% endif %}
+  <div id="jobPagerBox"></div>
+  {% else %}<div class="empty-state" id="jobEmpty"><div class="es-icon">∅</div><div class="es-text">还没有任务</div></div>{% endif %}
 </div>
 
 <div class="modal-bg" id="jobModal">
@@ -71,7 +65,7 @@
 {% endblock %}
 {% block scripts %}
 <script>
-const KIND_LABEL = {sync:'同步消息', sync_all:'同步消息', backup:'备份', cache_clean:'缓存清理', image_export:'图片导出', hard_delete:'彻底删除', report:'生成报告', schedule_run:'定时任务', image_key:'图片密钥'};
+const JOB_KIND_LABEL = {sync:'同步消息', sync_all:'同步全部', backup:'备份', cache_clean:'缓存清理', image_export:'图片导出', hard_delete:'彻底删除', report:'生成报告', schedule_run:'定时任务', image_key:'图片密钥'};
 const STEP_ICON = {done:'✓', running:'●', failed:'!', skipped:'–', pending:'○'};
 function fmtTs(v){
   if (!v) return '—';
@@ -101,7 +95,7 @@ let detailTimer = null;
 async function renderJobDetail(id){
   const j = await api('/api/jobs/' + id);
   const p = j.progress || {};
-  document.getElementById('jmTitle').textContent = (KIND_LABEL[j.kind] || j.kind) + ' · ' + id;
+  document.getElementById('jmTitle').textContent = (JOB_KIND_LABEL[j.kind] || j.kind) + ' · ' + id;
   let meta = '状态 ' + j.state + ' · 创建 ' + fmtTs(j.created_at);
   if (j.started_at) meta += ' · 耗时 ' + (j.ended_at ? Math.max(0, Math.round(j.ended_at - j.started_at)) + ' 秒' : '进行中');
   document.getElementById('jmMeta').textContent = meta;
@@ -125,12 +119,12 @@ async function cancel(id){
 }
 
 /* ---------- 任务筛选 ---------- */
-function onFilterChange(){ refreshJobs(); }
+function onFilterChange(){ jobPage = 1; refreshJobs(); }
 
 /* ---------- 表格行 HTML 渲染（与 Jinja 循环保持一致） ---------- */
 function jobRow(j){
   const stateClass = j.state === 'completed' ? 'ok' : (j.state === 'failed' ? 'bad' : j.state);
-  const kindLabel = KIND_LABEL[j.kind] || j.kind;
+  const kindLabel = JOB_KIND_LABEL[j.kind] || j.kind;
   const progText = esc(j.progress_text || '—');
   const msgText = esc((j.message || '').slice(0,160) || '—');
   const created = fmtTs(j.created_at);
@@ -148,15 +142,26 @@ function jobRow(j){
 }
 
 /* ---------- AJAX 局部刷新 ---------- */
-let pollTimer = null;
-async function refreshJobs(){
+let pollTimer = null, jobPage = {{ page }}, JOB_PER_PAGE = 20;
+function jobFilterParams(){
+  const params = new URLSearchParams({per_page:String(JOB_PER_PAGE), page:String(jobPage)});
   const kind = document.getElementById('jobKindFilter').value;
   const state = document.getElementById('jobStateFilter').value;
-  const params = new URLSearchParams({per_page:'20', page:'1'});
   if (kind) params.set('kind', kind);
   if (state) params.set('state', state);
+  return params;
+}
+function renderJobPager(d){
+  renderPager(document.getElementById('jobPagerBox'), {
+    page: d.page, pages: d.pages, total: d.total, label: '个',
+    from: d.total ? (d.page - 1) * JOB_PER_PAGE + 1 : 0, to: Math.min(d.page * JOB_PER_PAGE, d.total),
+    onPage: n => { jobPage = n; refreshJobs(); },
+    sizes: [20, 50, 100], size: JOB_PER_PAGE, onSize: s => { JOB_PER_PAGE = s; jobPage = 1; refreshJobs(); },
+  });
+}
+async function refreshJobs(){
   try{
-    const d = await api('/api/jobs?' + params.toString());
+    const d = await api('/api/jobs?' + jobFilterParams().toString());
     const tbody = document.getElementById('jobTbody');
     const cntEl = document.getElementById('jobFilterCount');
     const jobs = d.jobs || [];
@@ -166,6 +171,8 @@ async function refreshJobs(){
     } else {
       tbody.innerHTML = jobs.map(jobRow).join('');
     }
+    if (d.page && jobPage !== d.page) jobPage = d.page;
+    renderJobPager(d);
     // 有 queued/running 时持续轮询，否则停止
     const hasActive = jobs.some(j => j.state === 'queued' || j.state === 'running');
     if (hasActive && !pollTimer){
@@ -175,7 +182,8 @@ async function refreshJobs(){
     }
   }catch(e){}
 }
-// 初始：若页面已有 queued/running 任务则启动轮询
+// 初始渲染分页器（服务端已带 page/pages/total），有活跃任务则启动轮询
+renderJobPager({page: {{ page }}, pages: {{ pages }}, total: {{ total }}});
 if (document.querySelector('.tag.queued, .tag.running')) refreshJobs();
 </script>
 {% endblock %}

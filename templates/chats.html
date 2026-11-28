@@ -26,12 +26,6 @@
   </div>
   <div class="row" style="margin:12px 0;align-items:center;gap:12px;flex-wrap:wrap">
     <div style="flex:1;min-width:220px"><input id="mgrFilter" type="text" placeholder="按名称或 wxid 过滤已纳管会话" oninput="onMgrSearch()"></div>
-    <select id="mgrSize" onchange="setMgrSize(this.value)" title="每页显示条数">
-      <option value="20">每页 20</option>
-      <option value="50">每页 50</option>
-      <option value="100">每页 100</option>
-      <option value="0">全部</option>
-    </select>
   </div>
   <div class="datascroll" style="max-height:none">
     <table>
@@ -39,11 +33,7 @@
       <tbody id="mgrBody"></tbody>
     </table>
   </div>
-  <div class="pager" id="mgrPagerBox">
-    <button class="btn" id="mgrPrev" data-nolock="1" onclick="mgrPage(-1)">上一页</button>
-    <span class="small muted" id="mgrPager"></span>
-    <button class="btn" id="mgrNext" data-nolock="1" onclick="mgrPage(1)">下一页</button>
-  </div>
+  <div id="mgrPagerBox"></div>
   {% if not groups %}<div class="empty-state" id="mgrEmpty"><div class="es-icon"></div><div class="es-text">还没有纳管会话</div><a class="btn pri es-action" href="#availBody" onclick="document.getElementById('filter').focus()">从下方选择加入</a></div>{% endif %}
   <div class="progress" id="syncProg" style="display:none"><div></div></div>
   <div class="small muted" id="syncMsg" style="margin-top:6px"></div>
@@ -67,11 +57,7 @@
       <tbody id="availBody"></tbody>
     </table>
   </div>
-  <div class="pager">
-    <button class="btn" id="availPrev" data-nolock="1" onclick="availPage(-1)">上一页</button>
-    <span class="small muted" id="availPager"></span>
-    <button class="btn" id="availNext" data-nolock="1" onclick="availPage(1)">下一页</button>
-  </div>
+  <div id="availPagerBox"></div>
 </div>
 
 <script id="availData" type="application/json">{{ available|tojson }}</script>
@@ -116,10 +102,12 @@ function renderAvail(){
       <td><button class="btn pri" data-wxid="${esc(g.username)}" data-ctype="${g.chat_type}">加入</button></td>
     </tr>`).join('');
   }
-  document.getElementById('availPager').textContent = total ? `${state.page*state.size+1} - ${Math.min(total,(state.page+1)*state.size)} / ${total}` : '0 / 0';
-  document.getElementById('availPrev').disabled = state.page <= 0;
-  document.getElementById('availNext').disabled = state.page >= pages - 1;
   document.getElementById('filteredN').textContent = total;
+  renderPager(document.getElementById('availPagerBox'), {
+    page: state.page + 1, pages, total, label: '个',
+    from: total ? state.page * state.size + 1 : 0, to: Math.min(total, (state.page + 1) * state.size),
+    onPage: n => { state.page = n - 1; renderAvail(); },
+  });
   syncPickAll(slice);
   updateSel();
 }
@@ -187,12 +175,12 @@ function renderMgr(){
   document.getElementById('syncAllBtn').style.display = MGR.length ? '' : 'none';
   const empty = document.getElementById('mgrEmpty');
   if (empty) empty.style.display = MGR.length ? 'none' : '';
-  const pagerBox = document.getElementById('mgrPagerBox');
-  pagerBox.style.display = mstate.size > 0 ? '' : 'none';
-  document.getElementById('mgrPager').textContent = total
-    ? `${mstate.page * size + 1} - ${Math.min(total, (mstate.page + 1) * size)} / ${total}` : '0 / 0';
-  document.getElementById('mgrPrev').disabled = mstate.page <= 0;
-  document.getElementById('mgrNext').disabled = mstate.page >= pages - 1;
+  renderPager(document.getElementById('mgrPagerBox'), {
+    page: mstate.page + 1, pages, total, label: '个',
+    from: total ? mstate.page * size + 1 : 0, to: Math.min(total, (mstate.page + 1) * size),
+    onPage: n => { mstate.page = n - 1; renderMgr(); },
+    sizes: [20, 50, 100, 0], size: mstate.size, onSize: setMgrSize,
+  });
 }
 let mgrTimer = null;
 function onMgrSearch(){
@@ -209,7 +197,6 @@ function setMgrSize(v){
   try { localStorage.setItem('wci_mgr_size', String(mstate.size)); } catch(e){}
   renderMgr();
 }
-function mgrPage(d){ mstate.page += d; renderMgr(); }
 function applyFilters(){
   state.types = visibleTypes();
   state.page = 0;
@@ -231,12 +218,9 @@ function initTypes(){
     const sz = parseInt(localStorage.getItem('wci_mgr_size') || '', 10);
     if ([0, 20, 50, 100].includes(sz)) mstate.size = sz;
   } catch(e){}
-  const sizeSel = document.getElementById('mgrSize');
-  if (sizeSel) sizeSel.value = String(mstate.size);
   updateCounts();
   applyFilters();
 }
-function availPage(d){ state.page += d; renderAvail(); }
 window.addEventListener('DOMContentLoaded', initTypes);
 
 document.getElementById('availBody').addEventListener('click', e => {

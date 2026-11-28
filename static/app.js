@@ -31,6 +31,58 @@ function bytes(n) {
   return n + ' B';
 }
 
+/* ---------- 统一分页器 ----------
+ *  renderPager(el, {page, pages, total, from, to, onPage, sizes, size, onSize, label})
+ *  生成：左「第 x–y 条 / 共 n」 · 中「‹ 1 2 … 10 ›」+ 跳页 · 右「每页 N 条」
+ *  onPage(n) 由调用方实现真正翻页（AJAX 或 location.href）。
+ */
+function renderPager(el, o) {
+  if (!el) return;
+  const page = Math.max(1, o.page || 1);
+  const pages = Math.max(1, o.pages || 1);
+  const unit = o.label || '条';
+  const nums = [];
+  if (pages <= 7) {
+    for (let i = 1; i <= pages; i++) nums.push(i);
+  } else {
+    nums.push(1);
+    if (page > 3) nums.push('…');
+    for (let i = Math.max(2, page - 1); i <= Math.min(pages - 1, page + 1); i++) nums.push(i);
+    if (page < pages - 2) nums.push('…');
+    nums.push(pages);
+  }
+  const info = o.total != null
+    ? (o.total ? `第 <b>${o.from || 1}–${o.to || o.total}</b> ${unit} · 共 <b>${o.total}</b> ${unit}` : `共 0 ${unit}`)
+    : `第 <b>${page}</b> / ${pages} 页`;
+  const btns = [
+    `<button type="button" data-pg="${page - 1}" ${page <= 1 ? 'disabled' : ''} title="上一页">‹</button>`,
+    ...nums.map(n => n === '…'
+      ? `<span class="ellipsis">…</span>`
+      : `<button type="button" data-pg="${n}" class="${n === page ? 'on' : ''}">${n}</button>`),
+    `<button type="button" data-pg="${page + 1}" ${page >= pages ? 'disabled' : ''} title="下一页">›</button>`,
+  ];
+  const jump = pages > 1 ? `<span class="pg-jump"><input type="number" min="1" max="${pages}" value="${page}" aria-label="跳转页码"><button type="button" class="btn" data-pg-jump="1">跳转</button></span>` : '';
+  const size = (o.sizes && o.sizes.length && o.onSize)
+    ? `<span class="pg-size">每页 <select data-pg-size="1">${o.sizes.map(s => `<option value="${s}" ${s === o.size ? 'selected' : ''}>${s === 0 ? '全部' : s}</option>`).join('')}</select> 条</span>`
+    : '';
+  el.className = 'pg' + (o.navOnly ? ' nav-only' : '');
+  el.innerHTML = `<div class="pg-info">${info}</div><div class="pg-ctrl">${btns.join('')}${jump}</div><div>${size}</div>`;
+  el.querySelectorAll('button[data-pg]').forEach(b => b.addEventListener('click', () => {
+    const n = parseInt(b.dataset.pg, 10);
+    if (n >= 1 && n <= pages && n !== page && o.onPage) o.onPage(n);
+  }));
+  el.querySelector('button[data-pg-jump]')?.addEventListener('click', () => {
+    const n = parseInt(el.querySelector('.pg-jump input').value, 10);
+    if (n >= 1 && n <= pages && n !== page && o.onPage) o.onPage(n);
+  });
+  el.querySelector('.pg-jump input')?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') el.querySelector('button[data-pg-jump]')?.click();
+  });
+  el.querySelector('select[data-pg-size]')?.addEventListener('change', e => {
+    if (o.onSize) o.onSize(parseInt(e.target.value, 10));
+  });
+}
+
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }

@@ -61,12 +61,8 @@
     </tbody>
   </table>
   </div>
-  {% if pages > 1 %}
-  <div class="row" style="justify-content:center;align-items:center;gap:10px;margin-top:14px">
-    {% if page > 1 %}<a class="btn" href="/reports?{{ (base_qs ~ '&') if base_qs else '' }}page={{ page - 1 }}">上一页</a>{% endif %}
-    <span class="small muted">{{ page }} / {{ pages }}</span>
-    {% if page < pages %}<a class="btn" href="/reports?{{ (base_qs ~ '&') if base_qs else '' }}page={{ page + 1 }}">下一页</a>{% endif %}
-  </div>
+  {% if total %}
+  <div id="pagerBox"></div>
   {% endif %}
   {% else %}<div class="empty-state"><div class="es-icon">📋</div><div class="es-text">还没有报告</div><div class="es-action"><a class="btn pri" href="/chats">去会话生成报告</a></div></div>{% endif %}
 </div>
@@ -80,6 +76,21 @@ const FILTERS = {
   since: {{ filters.since|tojson }},
   until: {{ filters.until|tojson }}
 };
+const PAGE = {{ page }}, PAGES = {{ pages }}, TOTAL = {{ total }}, PER_PAGE = {{ per_page }};
+const BASE_QS = {{ base_qs|tojson }};
+(function initPager(){
+  if (!TOTAL) return;
+  const go = n => {
+    const p = new URLSearchParams(BASE_QS ? BASE_QS.split('&').filter(Boolean).map(kv => kv.split('=')) : []);
+    p.set('page', String(n));
+    location.href = '/reports?' + p.toString();
+  };
+  renderPager(document.getElementById('pagerBox'), {
+    page: PAGE, pages: PAGES, total: TOTAL, label: '份',
+    from: (PAGE - 1) * PER_PAGE + 1, to: Math.min(PAGE * PER_PAGE, TOTAL),
+    onPage: go,
+  });
+})();
 
 async function rebuild(){
   try{ const r = await api('/api/reports/rebuild', {method:'POST', body:{}}); toast('已补入 '+r.added+' 份报告'); setTimeout(()=>location.reload(),800); }

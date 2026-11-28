@@ -96,11 +96,7 @@
     </div>
   </div>
   <div id="list"><div class="empty-state"><div class="es-icon"></div><div class="es-text">选择条件后点击查询</div></div></div>
-  <div class="row" style="justify-content:center;margin-top:12px">
-    <button class="btn" id="prev" data-nolock="1" onclick="page(-1)" disabled>上一页</button>
-    <span class="small muted" id="pager"></span>
-    <button class="btn" id="next" data-nolock="1" onclick="page(1)" disabled>下一页</button>
-  </div>
+  <div id="pagerBox"></div>
 </div>
 
 <div class="modal-bg" id="contextModal">
@@ -203,9 +199,15 @@ async function load(off){
 }
 function typeLabel(t){ return ({'1':'文本','3':'图片','43':'视频','49':'分享','34':'语音','47':'表情','10000':'系统','10002':'系统'})[t] || t || '其他'; }
 function pager(){
-  document.getElementById('pager').textContent = lastTotal ? `${offset+1} - ${Math.min(offset+pageSize, lastTotal)} / ${lastTotal}` : '';
-  document.getElementById('prev').disabled = offset <= 0;
-  document.getElementById('next').disabled = offset + pageSize >= lastTotal;
+  const cur = Math.floor(offset / pageSize) + 1;
+  const pages = Math.max(1, Math.ceil(lastTotal / pageSize));
+  renderPager(document.getElementById('pagerBox'), {
+    page: cur, pages, total: lastTotal, label: '条',
+    from: lastTotal ? offset + 1 : 0, to: Math.min(offset + pageSize, lastTotal),
+    onPage: n => load((n - 1) * pageSize),
+    sizes: [50, 100, 200, 500], size: pageSize,
+    onSize: s => { pageSize = s; load(0); },
+  });
 }
 function page(d){ const n = offset + d*pageSize; if (n >= 0 && n < lastTotal) load(n); }
 function exportData(fmt){

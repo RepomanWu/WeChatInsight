@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ report.title }} · WeChatInsight{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>{{ report.title }}</h1><p class="small muted">{{ report.group_name }} · {{ report.period_start }} ~ {{ report.period_end }}</p></div>
+  <div class="row">
+    <a class="btn" href="/reports">返回列表</a>
+    <a class="btn" href="/reports/{{ report.id }}/download">下载 ZIP</a>
+    <a class="btn pri" href="/reports/{{ report.id }}/view" target="_blank">新窗口打开</a>
+  </div>
+</div>
+
+<div class="sec">
+  <div class="kv">
+    <b>摘要</b><span>{{ report.summary }}</span>
+    <b>类型</b><span>{{ {'week':'周报','day':'日报','month':'月报'}.get(report.period_type,'周报') }}{% if report.llm_used %} · LLM 生成{% else %} · 规则版{% endif %}</span>
+    <b>目录</b><span class="small">{{ report.dir_path }}</span>
+    <b>生成时间</b><span>{{ report.created_at | ts }}</span>
+  </div>
+</div>
+
+{% if report.exists %}
+<iframe class="iframes" src="/reports/{{ report.id }}/view"></iframe>
+{% else %}
+<div class="sec"><div class="empty">报告文件已丢失，可尝试从目录重建索引或重新生成</div></div>
+{% endif %}
+{% endblock %}

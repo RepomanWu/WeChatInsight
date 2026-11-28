@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ d.title }}</title>
+<style>
+  :root{--bg:#f4f6f9;--card:#fff;--ink:#17202a;--muted:#6b7785;--line:#e2e8ee;--pri:#1f4fd8;--pri-soft:#e8eefe;--ok:#0f7a5c;--warn:#b45309}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.7;font-size:14px}
+  .wrap{max-width:1000px;margin:0 auto;padding:38px 26px 60px}
+  header{border-bottom:2px solid var(--ink);padding-bottom:20px;margin-bottom:24px}
+  .kicker{font-size:11px;letter-spacing:.18em;color:var(--pri);font-weight:700;margin-bottom:8px}
+  h1{font-size:29px;line-height:1.25;font-weight:800;letter-spacing:-.02em}
+  .meta{font-size:12.5px;color:var(--muted);margin-top:8px}
+  .lead{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--pri);padding:18px 22px;white-space:pre-wrap;font-size:14.5px;margin-bottom:16px}
+  .cards{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:14px}
+  .card .num{font-size:22px;font-weight:800;line-height:1.2}
+  .card .lbl{font-size:11px;color:var(--muted);margin-top:2px}
+  section{margin-top:22px}
+  h2{font-size:12px;letter-spacing:.14em;color:var(--muted);font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+  h2:after{content:"";flex:1;height:1px;background:var(--line)}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:18px 20px;min-width:0;overflow-wrap:anywhere}
+  a{word-break:break-all;overflow-wrap:anywhere}
+  .bars{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+  .bar{display:grid;grid-template-columns:86px minmax(0,1fr) 54px;gap:10px;align-items:center;font-size:12px;color:var(--muted);min-width:0}
+  .track{height:6px;background:#eef2f7;border-radius:2px;overflow:hidden}
+  .fill{height:100%;background:var(--pri)}
+  .bar b{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th{text-align:left;font-size:10.5px;letter-spacing:.06em;color:var(--muted);padding:0 8px 7px;border-bottom:1px solid var(--line)}
+  td{padding:8px;border-bottom:1px solid #eef2f6;vertical-align:top;word-break:break-word;overflow-wrap:anywhere}
+  tr:last-child td{border-bottom:none}
+  .tag{display:inline-block;font-size:10.5px;padding:1px 6px;border-radius:2px;background:var(--pri-soft);color:var(--pri)}
+  .tag.warn{background:#fdf1e3;color:var(--warn)}
+  .muted{color:var(--muted)}
+  .small{font-size:11.5px}
+  .topic{margin-bottom:18px;min-width:0;padding-bottom:14px;border-bottom:1px solid #eef2f6}
+  .topic:last-child{border-bottom:none;margin-bottom:0;padding-bottom:0}
+  .topic h3{font-size:14px;margin-bottom:6px}
+  .q{font-size:12.5px;padding:6px 0;border-bottom:1px dashed #eef2f6;overflow-wrap:anywhere;word-break:break-word}
+  .q:last-child{border-bottom:none}
+  .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+  .cols > section{min-width:0}
+  .note{font-size:11.5px;color:var(--muted);line-height:1.8;border-top:1px solid var(--line);margin-top:26px;padding-top:14px}
+  .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+  .filters input,.filters select{font:inherit;font-size:12.5px;padding:5px 8px;border:1px solid var(--line);border-radius:3px;background:#fff;color:var(--ink)}
+  .filters input{flex:1;min-width:180px}
+  .res{margin-top:8px;border-top:1px dashed #eef2f6;padding-top:8px}
+  .res-h{font-size:11px;color:var(--muted);letter-spacing:.08em;margin-bottom:4px}
+  .rit{font-size:12px;padding:4px 0;overflow-wrap:anywhere}
+  .rit .u{color:var(--pri)}
+  .focus-h{font-size:11px;color:var(--warn);letter-spacing:.08em;margin-top:8px}
+  @media(max-width:760px){.cards{grid-template-columns:repeat(2,1fr)}.cols{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">WECHATINSIGHT · {{ d.period_label }} · {{ {'day':'DAILY','week':'WEEKLY','month':'MONTHLY'}.get(d.period_type,'WEEKLY') }}</div>
+    <h1>{{ d.title }}</h1>
+    <div class="meta">{{ d.group.display_name }} · {{ d.start_label }} ~ {{ d.end_label }} · 生成于 {{ d.generated_at }}{% if d.llm_used %} · LLM 辅助{% else %} · 规则版{% endif %}</div>
+  </header>
+
+  <div class="lead">{{ d.llm_text or d.rule_summary }}</div>
+
+  <div class="cards">
+    <div class="card"><div class="num">{{ "{:,}".format(d.total) }}</div><div class="lbl">消息总数</div></div>
+    <div class="card"><div class="num">{{ d.sender_count }}</div><div class="lbl">发言人数</div></div>
+    <div class="card"><div class="num">{{ d.buckets|length }}</div><div class="lbl">统计{{ d.bucket_unit }}数</div></div>
+    <div class="card"><div class="num">{{ d.tech|length }}</div><div class="lbl">技术焦点</div></div>
+    <div class="card"><div class="num">{{ "{:,}".format(d.media_total) }}</div><div class="lbl">资源分享</div></div>
+  </div>
+
+  <section>
+    <h2>技术焦点（GitHub / 开源 / AI / FFmpeg / 国际时事等）</h2>
+    <div class="panel">
+      {% for t in d.tech %}
+      <div class="topic">
+        <h3><span class="tag">{{ t.name }}</span> <span class="small muted">{{ t.count }} 条</span></h3>
+        {% for e in t.examples %}
+        <div class="q"><span class="small muted">{{ e.time }} · {{ e.sender }}</span><br>{{ e.body }}</div>
+        {% endfor %}
+      </div>
+      {% else %}<div class="small muted">本区间无明显技术类讨论</div>{% endfor %}
+    </div>
+  </section>
+
+  <section>
+    <h2>分时段消息量</h2>
+    <div class="panel">
+      {% if d.buckets_asc %}
+      {% set maxb = d.buckets_asc|map(attribute='count')|max %}
+      <div class="bars">
+        {% for b in d.buckets_asc %}
+        <div class="bar"><span>{{ b.label }}</span><div class="track"><div class="fill" style="width:{{ (b.count / maxb * 100)|round(1) }}%"></div></div><b>{{ b.count }}</b></div>
+        {% endfor %}
+      </div>
+      {% else %}<div class="muted small">无数据</div>{% endif %}
+    </div>
+  </section>
+
+  <section>
+    <h2>按{{ d.bucket_unit }}汇总的聊天主题内容（时间倒序）</h2>
+    <div class="panel">
+      <div class="filters">
+        <input id="bq" placeholder="筛选主题 / 关键词 / 成员 / 资源标题…" oninput="applyFilter()">
+        <select id="bkind" onchange="applyFilter()">
+          <option value="">全部资源类型</option>
+          {% for g in d.media_groups %}<option value="{{ g.kind }}">{{ g.label }}（{{ g.count }}）</option>{% endfor %}
+        </select>
+        <select id="btech" onchange="applyFilter()">
+          <option value="">全部技术维度</option>
+          {% for t in d.tech %}<option value="{{ t.name }}">{{ t.name }}（{{ t.count }}）</option>{% endfor %}
+        </select>
+        <select id="bfocus" onchange="applyFilter()">
+          <option value="">全部关注人</option>
+          {% for f in d.focus %}<option value="{{ f.name }}">{{ f.name }}（{{ f.count }}）</option>{% endfor %}
+        </select>
+        <button class="tag" style="cursor:pointer;border:0;padding:6px 10px" onclick="resetFilter()">重置</button>
+        <span id="bcount" class="small muted"></span>
+      </div>
+      {% for b in d.buckets %}
+      <div class="topic" data-bucket
+           data-search="{{ b.search_text }}"
+           data-kinds="{{ b.media_counts|map(attribute='kind')|join(',') }}"
+           data-tech="{{ b.tech|map(attribute='name')|join(',') }}"
+           data-focus="{{ b.focus|map(attribute='name')|join(',') }}">
+        <h3>{{ b.label }} <span class="small muted">{{ b.count }} 条 · {{ b.time_range }}</span></h3>
+        <div class="small" style="white-space:pre-wrap">{{ b.summary }}</div>
+        {% if b.tech %}
+        <div style="margin-top:6px">{% for t in b.tech %}<span class="tag warn">{{ t.name }} · {{ t.count }}</span> {% endfor %}</div>
+        {% endif %}
+        {% if b.topics %}
+        <div style="margin-top:6px">{% for t in b.topics %}<span class="tag">{{ t.name }} · {{ t.count }}</span> {% endfor %}</div>
+        {% elif b.keywords %}
+        <div style="margin-top:6px">{% for k in b.keywords %}<span class="tag">{{ k }}</span> {% endfor %}</div>
+        {% endif %}
+        {% for s in b.samples %}
+        <div class="q"><span class="small muted">{{ s.time }} · {{ s.sender }}</span><br>{{ s.body }}</div>
+        {% endfor %}
+        {% if b.focus %}
+        <div class="focus-h">关注人动态</div>
+        {% for f in b.focus %}
+        <div class="small">· {{ f.name }}（{{ f.count }} 条）{% for s in f.samples %}：{{ s.body }}{% endfor %}</div>
+        {% endfor %}
+        {% endif %}
+        {% if b.media %}
+        <div class="res">
+          <div class="res-h">资源与分享 · {% for m in b.media_counts %}{{ m.label }}{{ m.count }} {% endfor %}</div>
+          {% for m in b.media %}
+          <div class="rit">
+            <span class="tag">{{ m.label }}</span>
+            {% if m.url %}<a class="u" href="{{ m.url }}" target="_blank" rel="noreferrer">{{ m.title }}</a>{% else %}<span>{{ m.title }}</span>{% endif %}
+            <span class="small muted">{{ m.time }} · {{ m.sender }}{% if m.size %} · {{ (m.size / 1048576)|round(1) }}MB{% endif %}</span>
+            {% if m.desc and m.desc != m.title %}<div class="small muted">{{ m.desc }}</div>{% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+      {% else %}
+      <div class="small muted">无数据</div>
+      {% endfor %}
+    </div>
+  </section>
+
+  {% if d.focus %}
+  <section>
+    <h2>特殊关注人</h2>
+    <div class="panel">
+      {% for f in d.focus %}
+      <div class="topic">
+        <h3>{{ f.name }} <span class="small muted">{{ f.count }} 条</span></h3>
+        {% if f.keywords %}<div style="margin-top:4px">{% for k in f.keywords %}<span class="tag">{{ k }}</span> {% endfor %}</div>{% endif %}
+        {% for e in f.samples %}
+        <div class="q"><span class="small muted">{{ e.time }}</span><br>{{ e.body }}</div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if d.media_groups %}
+  <section>
+    <h2>资源汇总（公众号 · 链接 · 小程序 · 音乐 · 文件 · 图片 · 视频 · 语音 · 聊天记录）</h2>
+    <div class="panel">
+      {% for g in d.media_groups %}
+      <div class="topic">
+        <h3>{{ g.label }} <span class="small muted">{{ g.count }} 个</span></h3>
+        {% for m in g['items'] %}
+        <div class="rit">
+          {% if m.url %}<a class="u" href="{{ m.url }}" target="_blank" rel="noreferrer">{{ m.title }}</a>{% else %}<span>{{ m.title }}</span>{% endif %}
+          <span class="small muted">{{ m.time }} · {{ m.sender }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <div class="cols">
+    <section>
+      <h2>发言 Top</h2>
+      <div class="panel">
+        <table>
+          <thead><tr><th>成员</th><th>条数</th><th>占比</th></tr></thead>
+          <tbody>
+          {% for s in d.top_senders %}
+            <tr><td>{{ s.name }}</td><td class="muted">{{ s.count }}</td><td class="muted">{{ s.pct }}%</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section>
+      <h2>消息类型</h2>
+      <div class="panel">
+        <table>
+          <thead><tr><th>类型</th><th>条数</th></tr></thead>
+          <tbody>
+          {% for t in d.types %}<tr><td>{{ t.name }}</td><td class="muted">{{ t.count }}</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  {% if d.topics %}
+  <section>
+    <h2>主题摘录</h2>
+    <div class="panel">
+      {% for t in d.topics %}
+      <div class="topic">
+        <h3><span class="tag">{{ t.name }}</span> <span class="small muted">{{ t.count }} 条</span></h3>
+        {% for e in t.examples %}
+        <div class="q"><span class="small muted">{{ e.time }} · {{ e.sender }}</span><br>{{ e.body }}</div>
+        {% endfor %}
+        {% if not t.examples %}<div class="small muted">本区间无命中</div>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <div class="cols">
+    <section>
+      <h2>提问与求助</h2>
+      <div class="panel" style="max-height:420px;overflow:auto">
+        {% for q in d.questions %}
+        <div class="q"><span class="small muted">{{ q.time }} · {{ q.sender }}</span><br>{{ q.body }}</div>
+        {% else %}<div class="small muted">没有识别到提问</div>{% endfor %}
+      </div>
+    </section>
+    <section>
+      <h2>文件</h2>
+      <div class="panel" style="max-height:420px;overflow:auto">
+        <table>
+          <thead><tr><th>时间</th><th>发送者</th><th>文件</th></tr></thead>
+          <tbody>
+          {% for f in d.files %}
+            <tr><td class="small muted">{{ f.time }}</td><td class="small">{{ f.sender }}</td><td class="small">{{ f.title }}</td></tr>
+          {% else %}<tr><td colspan="3" class="small muted">没有文件消息</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <section>
+    <h2>链接</h2>
+    <div class="panel">
+      {% for l in d.links %}
+      <div class="q small"><a href="{{ l.url }}" target="_blank">{{ l.url }}</a> <span class="muted">×{{ l.count }}</span></div>
+      {% else %}<div class="small muted">没有链接</div>{% endfor %}
+    </div>
+  </section>
+
+  <div class="note">
+    本报告由 WeChatInsight 生成。规则版统计基于本机解密库；如启用 LLM，叙述部分由外部模型生成，请自行核验。报告文件、原始消息摘录与元数据保存在报告库目录中。
+  </div>
+</div>
+<script>
+  const bucketTotal = document.querySelectorAll('[data-bucket]').length;
+  function applyFilter() {
+    const q = (document.getElementById('bq').value || '').trim().toLowerCase();
+    const kind = document.getElementById('bkind').value;
+    const tech = document.getElementById('btech').value;
+    const focus = document.getElementById('bfocus').value;
+    let shown = 0;
+    document.querySelectorAll('[data-bucket]').forEach(el => {
+      const d = el.dataset;
+      let ok = true;
+      if (q && !(d.search || '').toLowerCase().includes(q)) ok = false;
+      if (kind && !(d.kinds || '').split(',').includes(kind)) ok = false;
+      if (tech && !(d.tech || '').split(',').includes(tech)) ok = false;
+      if (focus && !(d.focus || '').split(',').includes(focus)) ok = false;
+      el.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    });
+    document.getElementById('bcount').textContent = '显示 ' + shown + ' / ' + bucketTotal + ' 个周期';
+  }
+  function resetFilter() {
+    document.getElementById('bq').value = '';
+    ['bkind', 'btech', 'bfocus'].forEach(id => document.getElementById(id).value = '');
+    applyFilter();
+  }
+  applyFilter();
+</script>
+</body>
+</html>

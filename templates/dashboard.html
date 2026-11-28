@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}总览 · WeChatInsight{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>总览</h1><p>本地微信数据查询、总结、备份与清理</p></div>
+  <div class="row">
+    <a class="btn" href="/chats">会话查询</a>
+    <a class="btn" href="/media">媒体备份</a>
+    <a class="btn pri" href="/reports">报告库</a>
+  </div>
+</div>
+
+<div class="sec glow">
+  <h3>新手引导 · 5 步上手</h3>
+  <p class="small muted" style="margin:-6px 0 14px">第一次用？按顺序点击每一步，展开看具体怎么做（可点开 / 收起）。</p>
+  <div class="steps">
+    <div class="step" data-expand>
+      <div class="sno">1</div>
+      <div class="st-title">选择并加入会话 <span class="chev">▾</span></div>
+      <div class="st-desc">从本机微信挑选群聊 / 私聊 / 客服 / 公众号</div>
+      <div class="step-body">
+        <p>进入「会话与查询」，在下方「从本机微信选择会话」里按名称或 wxid 找到目标，点「加入」。可先用上方「显示类型」只看某一类。</p>
+        <a class="btn pri" href="/chats">去会话与查询</a>
+      </div>
+    </div>
+    <div class="step" data-expand>
+      <div class="sno">2</div>
+      <div class="st-title">同步消息 <span class="chev">▾</span></div>
+      <div class="st-desc">首次加入会自动解码入库</div>
+      <div class="step-body">
+        <p>加入后会自动开始同步，进度条显示「已扫描 / 已入库」。之后有新消息，在「已纳管会话」里点「同步新消息」即可增量更新。</p>
+        <a class="btn" href="/chats">查看同步进度</a>
+      </div>
+    </div>
+    <div class="step" data-expand>
+      <div class="sno">3</div>
+      <div class="st-title">浏览与搜索 <span class="chev">▾</span></div>
+      <div class="st-desc">按时间 / 关键词 / 类型筛选</div>
+      <div class="step-body">
+        <p>在会话列表点「打开」，选时间范围（或点「近7天 / 近30天」）、填关键词、选类型后查询。点某条消息的「上下文」可看前后文。</p>
+        <a class="btn" href="/chats">打开一个会话</a>
+      </div>
+    </div>
+    <div class="step" data-expand>
+      <div class="sno">4</div>
+      <div class="st-title">生成总结 <span class="chev">▾</span></div>
+      <div class="st-desc">按天 / 周生成结构化报告</div>
+      <div class="step-body">
+        <p>在会话页点「生成总结」，选择按天或按周。报告会归档到「报告库」，可在线查看或导出 ZIP。未配置 LLM 时会自动用规则版摘要。</p>
+        <a class="btn" href="/reports">去报告库</a>
+      </div>
+    </div>
+    <div class="step" data-expand>
+      <div class="sno">5</div>
+      <div class="st-title">备份与交接 <span class="chev">▾</span></div>
+      <div class="st-desc">先盘点，再备份，校验通过才可清理</div>
+      <div class="step-body">
+        <p>到「媒体与备份」：先「盘点」媒体，再「开始备份」（可先只演练）。备份校验通过后，才允许把源文件移入隔离区清理或做云交接。</p>
+        <a class="btn" href="/media">去媒体与备份</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="grid g4" style="margin-top:16px">
+  <div class="card stat"><div class="num">{{ stats.groups }}</div><div class="lbl">纳管会话</div></div>
+  <div class="card stat"><div class="num">{{ "{:,}".format(stats.messages) }}</div><div class="lbl">已入库消息</div></div>
+  <div class="card stat"><div class="num">{{ stats.reports }}</div><div class="lbl">总结报告</div></div>
+  <div class="card stat"><div class="num">{{ stats.backups }}</div><div class="lbl">备份批次</div></div>
+</div>
+
+<div class="sec">
+  <h3>健康状态</h3>
+  <div class="grid g4">
+    <div class="card">
+      <h3>解密密钥</h3>
+      <p class="hint">{% if health.key_ok %}<span class="tag ok">可用</span>{% else %}<span class="tag bad">缺失</span>{% endif %}</p>
+    </div>
+    <div class="card">
+      <h3>明文数据库</h3>
+      <p class="hint">{{ health.db_count }} 个分片 {% if health.db_count %}<span class="tag ok">就绪</span>{% else %}<span class="tag bad">未解密</span>{% endif %}</p>
+    </div>
+    <div class="card">
+      <h3>微信进程</h3>
+      <p class="hint">{% if health.wechat_running %}<span class="tag warn">运行中（删除会被阻止）</span>{% else %}<span class="tag ok">未运行</span>{% endif %}</p>
+    </div>
+    <div class="card">
+      <h3>磁盘余量</h3>
+      <p class="hint">{{ health.disk_free_gb }} GB 可用</p>
+    </div>
+  </div>
+  <div class="kv" style="margin-top:16px">
+    <b>原始数据</b><span class="small">{{ health.account_root }}{% if not health.account_exists %} <span class="tag bad">不存在</span>{% endif %}</span>
+    <b>明文库</b><span class="small">{{ health.decrypted_db_root }}</span>
+    <b>备份根</b><span class="small">{{ health.backup_root }}</span>
+    <b>云同步目录</b><span class="small">{{ health.cloud_sync_dir or '未设置（仅本地备份）' }}</span>
+    <b>报告库</b><span class="small">{{ health.report_root }}</span>
+  </div>
+</div>
+
+<div class="grid g2" style="margin-top:16px">
+  <div class="sec" style="margin-top:0">
+    <h3>最近报告</h3>
+    {% if reports %}
+    <table>
+      <thead><tr><th>标题</th><th>区间</th><th>生成</th></tr></thead>
+      <tbody>
+      {% for r in reports %}
+        <tr><td><a href="/reports/{{ r.id }}">{{ r.title }}</a></td><td class="small muted">{{ r.period_start }} ~ {{ r.period_end }}</td><td class="small muted">{{ r.created_at }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<div class="empty">还没有报告，先去会话页生成一份</div>{% endif %}
+  </div>
+  <div class="sec" style="margin-top:0">
+    <h3>最近任务</h3>
+    {% if jobs %}
+    <table>
+      <thead><tr><th>类型</th><th>状态</th><th>时间</th></tr></thead>
+      <tbody>
+      {% for j in jobs %}
+        <tr><td>{{ {'sync':'同步消息','backup':'备份','cache_clean':'缓存清理'}.get(j.kind, j.kind) }}</td>
+            <td><span class="tag {{ 'ok' if j.state=='completed' else ('bad' if j.state=='failed' else 'warn') }}">{{ j.state }}</span></td>
+            <td class="small muted">{{ j.created_at | ts }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<div class="empty">暂无任务</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

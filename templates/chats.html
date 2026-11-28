@@ -1,0 +1,387 @@
+{% extends "base.html" %}
+{% block title %}会话 · WeChatInsight{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>会话与查询</h1><p>把要长期管理的群聊、私聊、客服或公众号加入列表，首次同步会解码并入库</p></div>
+</div>
+
+<div class="stephint">
+  <span class="hi">1</span><b>从本机微信选择</b>并点「加入」
+  <span class="arrow">→</span>
+  <span class="hi">2</span>自动<b>同步消息</b>（进度见下方）
+  <span class="arrow">→</span>
+  <span class="hi">3</span>点「打开」<b>浏览 / 搜索</b>
+  <span class="arrow">→</span>
+  <span class="hi">4</span>在会话页<b>生成总结</b>
+</div>
+
+<div class="sec">
+  <div class="row" style="align-items:center;flex-wrap:wrap;gap:16px">
+    <strong style="font-size:13px">显示类型：</strong>
+    <label><input type="checkbox" class="tf" value="group" checked onchange="saveTypes()"> 群聊 <span class="cnt" data-t="group">0</span></label>
+    <label><input type="checkbox" class="tf" value="private" checked onchange="saveTypes()"> 私聊 <span class="cnt" data-t="private">0</span></label>
+    <label><input type="checkbox" class="tf" value="service" checked onchange="saveTypes()"> 客服 <span class="cnt" data-t="service">0</span></label>
+    <label><input type="checkbox" class="tf" value="official" checked onchange="saveTypes()"> 公众号 <span class="cnt" data-t="official">0</span></label>
+  </div>
+</div>
+
+<div class="sec">
+  <div class="row" style="justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    <h3 style="margin:0">已纳管会话 <span class="small muted" id="mgrCount" style="font-weight:400"></span></h3>
+    <button class="btn pri" id="syncAllBtn" onclick="syncAll()">一键同步全部（<span id="mgrN">{{ groups|length }}</span>）</button>
+  </div>
+  <div class="row" style="margin:12px 0;align-items:center;gap:12px;flex-wrap:wrap">
+    <div style="flex:1;min-width:220px"><input id="mgrFilter" type="text" placeholder="按名称或 wxid 过滤已纳管会话" oninput="onMgrSearch()"></div>
+    <select id="mgrSize" onchange="setMgrSize(this.value)" title="每页显示条数">
+      <option value="20">每页 20</option>
+      <option value="50">每页 50</option>
+      <option value="100">每页 100</option>
+      <option value="0">全部</option>
+    </select>
+  </div>
+  <div class="datascroll" style="max-height:none">
+    <table>
+      <thead><tr><th>名称</th><th>类型</th><th>wxid</th><th class="num">消息</th><th>最后消息</th><th>最后同步</th><th style="width:220px">操作</th></tr></thead>
+      <tbody id="mgrBody"></tbody>
+    </table>
+  </div>
+  <div class="pager" id="mgrPagerBox">
+    <button class="btn" id="mgrPrev" data-nolock="1" onclick="mgrPage(-1)">上一页</button>
+    <span class="small muted" id="mgrPager"></span>
+    <button class="btn" id="mgrNext" data-nolock="1" onclick="mgrPage(1)">下一页</button>
+  </div>
+  {% if not groups %}<div class="empty" id="mgrEmpty">还没有纳管会话，从下方选择一个加入</div>{% endif %}
+  <div class="progress" id="syncProg" style="display:none"><div></div></div>
+  <div class="small muted" id="syncMsg" style="margin-top:6px"></div>
+</div>
+
+<div class="sec">
+  <h3>从本机微信选择会话</h3>
+  <div class="row" style="margin-bottom:12px;align-items:center">
+    <div style="flex:1;min-width:220px"><input id="filter" type="text" placeholder="输入名称或 wxid 过滤" oninput="onSearch()"></div>
+    <div class="small muted">仅列出有本地消息的会话；找不到可先在微信打开一次该会话</div>
+  </div>
+  <div class="datascroll">
+    <div class="row" style="margin-bottom:10px;align-items:center;gap:12px;flex-wrap:wrap">
+      <button class="btn" onclick="selectAllFiltered()">全选筛选结果（<span id="filteredN">0</span>）</button>
+      <span class="small muted">已选 <b id="selN">0</b> 个</span>
+      <button class="btn pri" id="addSelBtn" onclick="addSelected()" data-nolock="1" disabled>加入所选</button>
+      <button class="btn" onclick="clearSel()">清空选择</button>
+    </div>
+    <table>
+      <thead><tr><th style="width:36px"><input type="checkbox" id="pickAll" onchange="togglePage(this.checked)" title="本页全选"></th><th>名称</th><th>类型</th><th>wxid</th><th style="width:90px">操作</th></tr></thead>
+      <tbody id="availBody"></tbody>
+    </table>
+  </div>
+  <div class="pager">
+    <button class="btn" id="availPrev" data-nolock="1" onclick="availPage(-1)">上一页</button>
+    <span class="small muted" id="availPager"></span>
+    <button class="btn" id="availNext" data-nolock="1" onclick="availPage(1)">下一页</button>
+  </div>
+</div>
+
+<script id="availData" type="application/json">{{ available|tojson }}</script>
+{% set mgr = [] %}
+{% for g in groups %}{% set _ = mgr.append({
+  'id': g.id, 'display_name': g.display_name, 'username': g.username, 'chat_type': g.chat_type,
+  'n': g.n or 0, 'last_ts_text': (g.last_ts | ts) or '—',
+  'last_sync_text': (g.last_sync_at | ts) if g.last_sync_at else ''}) %}{% endfor %}
+<script id="mgrData" type="application/json">{{ mgr|tojson }}</script>
+{% endblock %}
+{% block scripts %}
+<script>
+const AVAIL = JSON.parse(document.getElementById('availData').textContent || '[]');
+const MGR = JSON.parse(document.getElementById('mgrData')?.textContent || '[]');
+const TLABELS = {group:'群聊', private:'私聊', service:'客服', official:'公众号'};
+const TCLS = {group:'pri', private:'ok', service:'warn', official:''};
+const state = { q:'', types:new Set(['group','private','service','official']), page:0, size:40, sel:new Set() };
+const mstate = { q:'', page:0, size:20 };
+
+function visibleTypes(){ return new Set([...document.querySelectorAll('.tf:checked')].map(x => x.value)); }
+function filtered(){
+  const q = state.q.toLowerCase();
+  return AVAIL.filter(x => state.types.has(x.chat_type) &&
+    ((x.display_name||'') + ' ' + (x.username||'')).toLowerCase().includes(q));
+}
+function renderAvail(){
+  const rows = filtered();
+  const total = rows.length;
+  const pages = Math.max(1, Math.ceil(total / state.size));
+  if (state.page >= pages) state.page = pages - 1;
+  if (state.page < 0) state.page = 0;
+  const slice = rows.slice(state.page*state.size, (state.page+1)*state.size);
+  const body = document.getElementById('availBody');
+  if (!total){
+    body.innerHTML = '<tr><td colspan="5"><div class="empty">没有匹配的会话</div></td></tr>';
+  } else {
+    body.innerHTML = slice.map(g => `<tr data-type="${g.chat_type}">
+      <td><input type="checkbox" class="pick" data-wxid="${esc(g.username)}" ${state.sel.has(g.username) ? 'checked' : ''}></td>
+      <td>${esc(g.display_name)}</td>
+      <td><span class="tag ${TCLS[g.chat_type]||''}">${TLABELS[g.chat_type]||g.chat_type||''}</span></td>
+      <td class="small muted">${esc(g.username)}</td>
+      <td><button class="btn pri" data-wxid="${esc(g.username)}" data-ctype="${g.chat_type}">加入</button></td>
+    </tr>`).join('');
+  }
+  document.getElementById('availPager').textContent = total ? `${state.page*state.size+1} - ${Math.min(total,(state.page+1)*state.size)} / ${total}` : '0 / 0';
+  document.getElementById('availPrev').disabled = state.page <= 0;
+  document.getElementById('availNext').disabled = state.page >= pages - 1;
+  document.getElementById('filteredN').textContent = total;
+  syncPickAll(slice);
+  updateSel();
+}
+
+function syncPickAll(slice){
+  const boxes = [...document.querySelectorAll('#availBody .pick')];
+  const all = document.getElementById('pickAll');
+  const on = boxes.filter(b => b.checked).length;
+  all.checked = boxes.length > 0 && on === boxes.length;
+  all.indeterminate = on > 0 && on < boxes.length;
+}
+
+function updateSel(){
+  document.getElementById('selN').textContent = state.sel.size;
+  document.getElementById('addSelBtn').disabled = state.sel.size === 0;
+}
+
+function togglePage(on){
+  document.querySelectorAll('#availBody .pick').forEach(cb => {
+    cb.checked = on;
+    if (on) state.sel.add(cb.dataset.wxid); else state.sel.delete(cb.dataset.wxid);
+  });
+  updateSel();
+}
+
+function selectAllFiltered(){
+  filtered().forEach(x => state.sel.add(x.username));
+  renderAvail();
+}
+
+function clearSel(){
+  state.sel.clear();
+  renderAvail();
+}
+function updateCounts(){
+  document.querySelectorAll('.cnt').forEach(el => {
+    el.textContent = '(' + AVAIL.filter(x => x.chat_type === el.dataset.t).length + ')';
+  });
+}
+let searchTimer = null;
+function onSearch(){
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { state.q = document.getElementById('filter').value || ''; state.page = 0; renderAvail(); }, 140);
+}
+function mgrFiltered(){
+  const q = mstate.q.toLowerCase();
+  return MGR.filter(g => state.types.has(g.chat_type) &&
+    ((g.display_name || '') + ' ' + (g.username || '')).toLowerCase().includes(q));
+}
+function renderMgr(){
+  const body = document.getElementById('mgrBody');
+  if (!body) return;
+  const rows = mgrFiltered();
+  const total = rows.length;
+  const size = mstate.size > 0 ? mstate.size : Math.max(total, 1);
+  const pages = mstate.size > 0 ? Math.max(1, Math.ceil(total / size)) : 1;
+  if (mstate.page >= pages) mstate.page = pages - 1;
+  if (mstate.page < 0) mstate.page = 0;
+  const slice = rows.slice(mstate.page * size, (mstate.page + 1) * size);
+  body.innerHTML = slice.length ? slice.map(mgrRow).join('')
+    : '<tr><td colspan="7"><div class="empty">没有匹配的会话</div></td></tr>';
+  document.getElementById('mgrCount').textContent =
+    total === MGR.length ? `共 ${MGR.length} 个` : `筛选 ${total} / 共 ${MGR.length} 个`;
+  document.getElementById('mgrN').textContent = MGR.length;
+  document.getElementById('syncAllBtn').style.display = MGR.length ? '' : 'none';
+  const empty = document.getElementById('mgrEmpty');
+  if (empty) empty.style.display = MGR.length ? 'none' : '';
+  const pagerBox = document.getElementById('mgrPagerBox');
+  pagerBox.style.display = mstate.size > 0 ? '' : 'none';
+  document.getElementById('mgrPager').textContent = total
+    ? `${mstate.page * size + 1} - ${Math.min(total, (mstate.page + 1) * size)} / ${total}` : '0 / 0';
+  document.getElementById('mgrPrev').disabled = mstate.page <= 0;
+  document.getElementById('mgrNext').disabled = mstate.page >= pages - 1;
+}
+let mgrTimer = null;
+function onMgrSearch(){
+  clearTimeout(mgrTimer);
+  mgrTimer = setTimeout(() => {
+    mstate.q = document.getElementById('mgrFilter').value || '';
+    mstate.page = 0;
+    renderMgr();
+  }, 140);
+}
+function setMgrSize(v){
+  mstate.size = parseInt(v, 10) || 0;
+  mstate.page = 0;
+  try { localStorage.setItem('wci_mgr_size', String(mstate.size)); } catch(e){}
+  renderMgr();
+}
+function mgrPage(d){ mstate.page += d; renderMgr(); }
+function applyFilters(){
+  state.types = visibleTypes();
+  state.page = 0;
+  mstate.page = 0;
+  renderMgr();
+  renderAvail();
+}
+function saveTypes(){
+  try { localStorage.setItem('wci_types', JSON.stringify([...visibleTypes()])); } catch(e){}
+  applyFilters();
+}
+function initTypes(){
+  try {
+    const saved = localStorage.getItem('wci_types');
+    if (saved){
+      const s = new Set(JSON.parse(saved));
+      document.querySelectorAll('.tf').forEach(cb => cb.checked = s.has(cb.value));
+    }
+    const sz = parseInt(localStorage.getItem('wci_mgr_size') || '', 10);
+    if ([0, 20, 50, 100].includes(sz)) mstate.size = sz;
+  } catch(e){}
+  const sizeSel = document.getElementById('mgrSize');
+  if (sizeSel) sizeSel.value = String(mstate.size);
+  updateCounts();
+  applyFilters();
+}
+function availPage(d){ state.page += d; renderAvail(); }
+window.addEventListener('DOMContentLoaded', initTypes);
+
+document.getElementById('availBody').addEventListener('click', e => {
+  const b = e.target.closest('button[data-wxid]');
+  if (b) addGroup(b.dataset.wxid, b.dataset.ctype, b);
+});
+
+document.getElementById('availBody').addEventListener('change', e => {
+  const cb = e.target.closest('input.pick');
+  if (!cb) return;
+  if (cb.checked) state.sel.add(cb.dataset.wxid); else state.sel.delete(cb.dataset.wxid);
+  syncPickAll();
+  updateSel();
+});
+
+let adding = false;
+async function addSelected(){
+  if (adding) return;
+  const wxids = [...state.sel];
+  if (!wxids.length) return;
+  const items = wxids.map(wxid => {
+    const g = AVAIL.find(x => x.username === wxid) || {username: wxid};
+    return {username: wxid, display_name: g.display_name, chat_type: g.chat_type};
+  });
+  adding = true;
+  const btn = document.getElementById('addSelBtn');
+  btn.disabled = true;
+  btn.textContent = `正在加入 ${items.length} 个…`;
+  toast(`正在加入 ${items.length} 个会话，请稍候…`, 8000);
+  try {
+    const r = await api('/api/groups/add_batch', {method:'POST', body:{items}});
+    const addedSet = new Set((r.groups || []).map(g => g.username));
+    // 已加入的从待选列表移除，立即可见变化
+    for (let i = AVAIL.length - 1; i >= 0; i--) if (addedSet.has(AVAIL[i].username)) AVAIL.splice(i, 1);
+    state.sel.clear();
+    renderAvail();
+    updateCounts();
+    if (r.groups && r.groups.length){
+      r.groups.forEach(g => MGR.unshift({
+        id: g.id, display_name: g.display_name, username: g.username, chat_type: g.chat_type,
+        n: 0, last_ts_text: '—', last_sync_text: ''
+      }));
+      mstate.page = 0;
+      renderMgr();
+    }
+    const extra = [];
+    if (r.existed) extra.push(`${r.existed} 个已在列表中`);
+    if (r.failed && r.failed.length) extra.push(`${r.failed.length} 个无法加入`);
+    toast(`已加入 ${r.added} 个会话${extra.length ? '（' + extra.join('，') + '）' : ''}，正在同步…`);
+    trackJob(r.job_id, '同步新增');
+  } catch(e){
+    toast(e.message, 6000);
+  } finally {
+    adding = false;
+    btn.textContent = '加入所选';
+    btn.disabled = state.sel.size === 0;
+  }
+}
+
+function mgrRow(g){
+  return `<tr data-type="${esc(g.chat_type || '')}">
+    <td><strong>${esc(g.display_name || g.username)}</strong></td>
+    <td><span class="tag ${TCLS[g.chat_type] || ''}">${TLABELS[g.chat_type] || g.chat_type || ''}</span></td>
+    <td class="small muted">${esc(g.username)}</td>
+    <td class="num">${(g.n || 0).toLocaleString()}</td>
+    <td class="small muted">${esc(g.last_ts_text || '—')}</td>
+    <td class="small muted">${esc(g.last_sync_text || '未同步')}</td>
+    <td><a class="btn" href="/chats/${g.id}">打开</a><button class="btn" onclick="syncGroup(${g.id}, this)">同步新消息</button></td>
+  </tr>`;
+}
+
+
+async function addGroup(wxid, chatType, btn){
+  btn.disabled = true;
+  try {
+    const r = await api('/api/groups/add', {method:'POST', body:{username:wxid, chat_type:chatType}});
+    toast('已加入，正在同步消息…');
+    trackJob(r.job_id, '同步');
+  } catch(e){ toast(e.message); btn.disabled = false; }
+}
+async function syncGroup(gid, btn){
+  btn.disabled = true;
+  try {
+    const r = await api('/api/groups/' + gid + '/sync', {method:'POST', body:{}});
+    trackJob(r.job_id, '同步');
+  } catch(e){ toast(e.message); btn.disabled = false; }
+}
+async function syncAll(){
+  const btn = document.getElementById('syncAllBtn');
+  btn.disabled = true;
+  try {
+    const r = await api('/api/groups/sync_all', {method:'POST', body:{}});
+    toast('开始同步全部会话…');
+    trackJob(r.job_id, '同步全部');
+  } catch(e){ toast(e.message); btn.disabled = false; }
+}
+function trackJob(jobId, label){
+  // 记住任务，刷新/重进页面后自动接着显示进度
+  try { sessionStorage.setItem('wci_job', JSON.stringify({id: jobId, label: label})); } catch(e){}
+  const box = document.getElementById('syncProg'), bar = box.firstElementChild;
+  box.style.display = 'block'; bar.style.width = '2%';
+  document.getElementById('syncMsg').textContent = label + '已提交，等待开始…';
+  const clearJob = () => { try { sessionStorage.removeItem('wci_job'); } catch(e){} };
+  pollJob(jobId, j => {
+    const p = j.progress || {};
+    const sp = p.step_total ? ` · 第 ${p.step_index || 1}/${p.step_total} 步 ${p.step_label || ''}` : '';
+    if (p.phase === 'decrypt') {
+      document.getElementById('syncMsg').textContent =
+        `刷新解密消息库 ${p.shard}（${p.index}/${p.total}）${sp}`;
+      bar.style.width = Math.min(20, 5 + (p.index || 0) * 3) + '%';
+      return;
+    }
+    if (p.phase === 'group') {
+      document.getElementById('syncMsg').textContent =
+        `同步 ${p.group}（${p.index}/${p.total}）· 累计扫描 ${p.scanned || 0} / 入库 ${p.inserted || 0} 条${sp}`;
+      bar.style.width = Math.min(95, 5 + (p.index || 0) / Math.max(1, p.total) * 90) + '%';
+      return;
+    }
+    const n = p.scanned || 0;
+    document.getElementById('syncMsg').textContent = label + sp + ' ' + n + ' 条已扫描 / ' + (p.inserted || 0) + ' 条入库';
+    bar.style.width = Math.min(95, 5 + n / 50) + '%';
+  }, j => {
+    clearJob();
+    bar.style.width = '100%';
+    const res = (j.progress || {}).result || {};
+    if (j.state === 'completed') {
+      const extra = res.groups ? `（${res.groups} 个会话，入库 ${res.inserted || 0} 条）` : '';
+      toast('同步完成' + extra);
+      setTimeout(()=>location.reload(), 900);
+    }
+    else toast('同步失败：' + (j.message || ''), 6000);
+  });
+}
+
+// 刷新/重进页面后，若上个同步任务还在跑，自动接着显示进度
+window.addEventListener('DOMContentLoaded', () => {
+  let j = null;
+  try { j = JSON.parse(sessionStorage.getItem('wci_job') || 'null'); } catch(e){}
+  if (j && j.id) trackJob(j.id, j.label || '同步');
+});
+</script>
+{% endblock %}

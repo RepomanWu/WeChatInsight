@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}主题 · WeChatInsight{% endblock %}
+{% block content %}
+<div class="head"><div><h1>主题管理</h1><p>一个主题由多个关键词组成，命中任意一个即算相关</p></div></div>
+
+<div class="sec">
+  <div class="row">
+    <div style="width:320px"><label>选择会话</label>
+      <select onchange="location.href='/topics?group_id='+encodeURIComponent(this.value)">
+        <option value="all" {{ 'selected' if show_all }}>全部会话</option>
+        {% for g in groups %}<option value="{{ g.id }}" {{ 'selected' if g.id == group_id }}>{{ g.display_name }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+</div>
+
+{% if group_id %}
+<div class="sec">
+  <h3>新增主题</h3>
+  <div class="row">
+    <div style="width:200px"><label>名称</label><input id="tName" type="text" placeholder="如：AI 工具"></div>
+    <div style="flex:1;min-width:260px"><label>关键词（英文逗号分隔）</label><input id="tKeys" type="text" placeholder="AI, GPT, Claude, 智能体"></div>
+    <button class="btn pri" onclick="saveTopic()">添加</button>
+  </div>
+</div>
+
+<div class="sec">
+  <h3>已有主题</h3>
+  {% if topics %}
+  <table>
+    <thead><tr><th style="width:180px">名称</th><th>关键词</th><th style="width:100px">操作</th></tr></thead>
+    <tbody>
+    {% for t in topics %}
+      <tr><td><strong>{{ t.name }}</strong></td><td><span class="small">{{ t.keywords }}</span></td>
+      <td><button class="btn" onclick="delTopic({{ t.id }})">删除</button></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty">还没有主题，先添加一个</div>{% endif %}
+</div>
+{% else %}{% if topics %}
+<div class="sec">
+  <h3>全部主题</h3>
+  <div class="small muted" style="margin:-6px 0 10px">汇总所有已纳管会话的主题；新增主题请先在上方选择具体会话。</div>
+  <table>
+    <thead><tr><th style="width:200px">群组</th><th style="width:180px">名称</th><th>关键词</th><th style="width:100px">操作</th></tr></thead>
+    <tbody>
+    {% for t in topics %}
+      <tr><td class="small">{{ t.group_name or '-' }}</td><td><strong>{{ t.name }}</strong></td><td><span class="small">{{ t.keywords }}</span></td>
+      <td><button class="btn" onclick="delTopic({{ t.id }})">删除</button></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}<div class="sec"><div class="empty">{% if groups %}还没有主题；请选择一个会话后添加{% else %}先纳管一个群组{% endif %}</div></div>{% endif %}{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+const GID = {{ group_id or 'null' }};
+async function saveTopic(){
+  const name = document.getElementById('tName').value.trim();
+  const keys = document.getElementById('tKeys').value.split(',').map(s=>s.trim()).filter(Boolean);
+  if (!name || !keys.length) return toast('名称和关键词都要填');
+  try { await api('/api/topics', {method:'POST', body:{group_id:GID, name, keywords:keys}}); location.reload(); }
+  catch(e){ toast(e.message); }
+}
+async function delTopic(id){
+  if (!confirm('删除这个主题？')) return;
+  try { await api('/api/topics/'+id, {method:'DELETE'}); location.reload(); } catch(e){ toast(e.message); }
+}
+</script>
+{% endblock %}

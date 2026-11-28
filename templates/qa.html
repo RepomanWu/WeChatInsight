@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% block title %}智能问答 · WeChatInsight{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>智能问答</h1><p>先在本地记录里检索，再作答；数据不出本机</p></div>
+  <div class="row">
+    <span class="tag {{ 'ok' if llm_ready else 'warn' }}">{{ '大模型已配置' if llm_ready else '未配置大模型，走规则回答' }}</span>
+  </div>
+</div>
+
+<div class="sec">
+  <div class="row">
+    <div style="width:340px"><label>会话</label>
+      <select id="group">
+        <option value="">全部会话</option>
+        {% for g in groups %}<option value="{{ g.id }}">{{ g.display_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <label class="chk"><input type="checkbox" id="useLlm" {{ 'checked' if llm_ready else '' }}> 用大模型作答</label>
+    <label class="chk"><input type="checkbox" id="allowReport" checked> 允许按需生成日报/周报</label>
+  </div>
+  <div class="small muted" style="margin-top:8px">
+    时间范围从问题里自动识别：今天 / 昨天 / 本周 / 上周 / 最近 3 天 / 本月……默认近 7 天。
+    示例：上周大家聊了什么？ · FFmpeg 转码怎么配置？ · 生成昨天的日报
+  </div>
+</div>
+
+<div class="sec">
+  <div id="log" class="qa-log"><div class="empty">还没有提问</div></div>
+  <div class="row" style="margin-top:12px;align-items:stretch">
+    <div style="flex:1"><textarea id="q" rows="2" placeholder="输入问题，Ctrl+Enter 发送"></textarea></div>
+    <button class="btn pri" id="send" data-nolock="1" onclick="ask()">提问</button>
+  </div>
+</div>
+
+<details class="sec">
+  <summary style="cursor:pointer"><strong>机器人接入</strong><span class="small muted">　给 CowAgent / 飞书事件订阅转发用</span></summary>
+  <div style="margin-top:12px">
+    <label>鉴权 Token</label>
+    <div class="row">
+      <input id="botToken" type="text" readonly value="{{ bot_token }}" style="flex:1;font-family:ui-monospace,Consolas,monospace">
+      <button class="btn" onclick="rotateToken()">换一个</button>
+    </div>
+    <p class="small muted" style="margin-top:8px">
+      POST <code>http://127.0.0.1:8760/api/qa/bot</code>，Header 带 <code>X-QA-Token</code>，
+      Body：<code>{"group":"群名或 id","question":"..."}</code>，<code>group</code> 可省略或传 <code>all</code> 表示全部会话；返回里的 <code>reply</code> 即纯文本答复。
+    </p>
+    <pre class="qa-code">curl -s http://127.0.0.1:8760/api/qa/bot -H "Content-Type: application/json" -H "X-QA-Token: {{ bot_token }}" -d "{\"group\":\"群名\",\"question\":\"最近三天在聊什么\"}"</pre>
+  </div>
+</details>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const log = document.getElementById('log');
+let busy = false;
+
+function bubble(cls, html) {
+  const d = document.createElement('div');
+  d.className = 'qa-msg ' + cls;
+  d.innerHTML = html;
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+  return d;
+}
+
+function clearEmpty() {
+  const e = log.querySelector('.empty');
+  if (e) e.remove();
+}
+
+function renderAnswer(r) {
+  let html = '<div class="qa-body">' + esc(r.answer).replace(/\n/g, '<br>') + '</div>';
+  const tags = [
+    '<span class="tag pri">' + esc(r.range.label) + '</span>',
+    '<span class="tag">' + r.stats.messages + ' 条消息</span>'
+  ];
+  if (r.keywords && r.keywords.length) tags.push('<span class="tag">关键词：' + esc(r.keywords.join('、')) + '</span>');
+  if (!r.llm_used) tags.push('<span class="tag warn">规则回答</span>');
+  if (r.report) tags.push('<a class="tag ok" href="' + r.report.url + '">打开报告</a>');
+  html += '<div class="qa-tags">' + tags.join('') + '</div>';
+
+  if (r.hits && r.hits.length) {
+    html += '<details class="qa-cites"><summary>引用消息 ' + r.hits.length + ' 条</summary><div class="qa-cite-list">';
+    r.hits.forEach(h => {
+      html += '<div class="qa-cite"><div class="small muted">' + esc((h.group ? h.group + ' · ' : '') + (h.time || '') + ' · ' + h.sender) + '</div>'
+        + '<div>' + esc(h.body) + '</div>'
+        + '<a href="javascript:;" data-gid="' + (h.group_id || '') + '" data-shard="' + esc(h.shard) + '" data-lid="' + h.local_id + '" onclick="toggleCtx(this)">看上下文</a>'
+        + '<div class="qa-ctx" hidden></div></div>';
+    });
+    html += '</div></details>';
+  }
+  return html;
+}
+
+async function ask() {
+  if (busy) return;
+  const q = document.getElementById('q').value.trim();
+  if (!q) { toast('先输入问题'); return; }
+  const gid = document.getElementById('group').value;
+  clearEmpty();
+  bubble('me', '<div class="qa-body">' + esc(q) + '</div>');
+  document.getElementById('q').value = '';
+  const wait = bubble('bot', '<div class="qa-body muted">检索中…</div>');
+  busy = true;
+  try {
+    const r = await api('/api/qa', {
+      method: 'POST',
+      body: {
+        group_id: gid ? +gid : null,
+        question: q,
+        use_llm: document.getElementById('useLlm').checked,
+        allow_report: document.getElementById('allowReport').checked
+      }
+    });
+    wait.innerHTML = renderAnswer(r);
+  } catch (e) {
+    wait.innerHTML = '<div class="qa-body" style="color:var(--danger)">' + esc(e.message) + '</div>';
+  } finally {
+    busy = false;
+    log.scrollTop = log.scrollHeight;
+  }
+}
+
+async function toggleCtx(a) {
+  const box = a.parentElement.querySelector('.qa-ctx');
+  if (!box.hidden) { box.hidden = true; a.textContent = '看上下文'; return; }
+  if (!box.dataset.loaded) {
+    a.textContent = '加载中…';
+    try {
+      const gid = a.dataset.gid || document.getElementById('group').value;
+      const r = await api('/api/messages/context?group_id=' + gid
+        + '&shard=' + encodeURIComponent(a.dataset.shard)
+        + '&local_id=' + a.dataset.lid + '&before=4&after=4');
+      let h = '';
+      if (!r.target) {
+        h = '<div class="small muted">找不到这条消息</div>';
+      } else {
+        [...r.before, r.target, ...r.after].forEach(m => {
+          const on = m.id === r.target.id;
+          h += '<div class="qa-ctx-line' + (on ? ' on' : '') + '">'
+            + esc((m.time || '').slice(5, 16)) + ' ' + esc(m.sender_name || '') + '：'
+            + esc((m.body || '').slice(0, 140)) + '</div>';
+        });
+      }
+      box.innerHTML = h;
+      box.dataset.loaded = '1';
+    } catch (e) {
+      box.innerHTML = '<div class="small muted">' + esc(e.message) + '</div>';
+    }
+  }
+  box.hidden = false;
+  a.textContent = '收起上下文';
+}
+
+async function rotateToken() {
+  try {
+    const r = await api('/api/qa/token', { method: 'POST', body: {} });
+    document.getElementById('botToken').value = r.token;
+    toast('已更新 Token，旧 Token 立即失效');
+  } catch (e) { toast(e.message); }
+}
+
+document.getElementById('q').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ask(); }
+});
+</script>
+{% endblock %}

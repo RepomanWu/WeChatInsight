@@ -1,0 +1,303 @@
+import glob
+import hashlib
+import importlib.util
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+
+from core import paths
+
+_modules = None
+_decrypt_all = None
+
+
+def load_modules():
+    global _modules
+    if _modules is not None:
+        return _modules
+    os.environ["WECHAT_DATA_ROOT"] = paths.CFG["wechat_data_root"]
+    tool = paths.CFG["wechat_tool_dir"]
+    if tool not in sys.path:
+        sys.path.insert(0, tool)
+    import db  # noqa: E402
+    import message  # noqa: E402
+    import appmsg  # noqa: E402
+    import contacts  # noqa: E402
+    _modules = {"db": db, "message": message, "appmsg": appmsg, "contacts": contacts}
+    return _modules
+
+
+def md5hex(text):
+    return hashlib.md5(text.encode("utf-8")).hexdigest()
+
+
+def table_name(wxid):
+    return "Msg_" + md5hex(wxid)
+
+
+# 非「真实会话」的系统/特殊账号，发现列表中应排除
+SPECIAL_USERNAMES = {
+    "service_officialaccounts", "@placeholder_foldgroup", "opencustomerservicemsg",
+    "filehelper", "fmessage", "medianote", "floatbottle", "newsapp",
+    "notifymessage", "weixin", "qqmail", "tmessage", "qmessage", "qqsync",
+    "brandsessionholder", "brandservicesessionholder",
+}
+
+
+def classify_wxid(wxid):
+    """会话类型：group / private / official / service / other。"""
+    wxid = wxid or ""
+    if wxid.endswith("@chatroom"):
+        return "group"
+    if wxid.startswith("gh_"):
+        return "official"
+    if "kefu" in wxid or "@openim" in wxid:
+        return "service"
+    if not wxid or "@" in wxid or wxid in SPECIAL_USERNAMES:
+        return "other"
+    return "private"
+
+
+def list_chatrooms():
+    mods = load_modules()
+    db = mods["db"]
+    mapping = db.get_name2id()
+    tables = existing_message_tables()
+    out = []
+    for table, wxid in mapping.items():
+        if "@chatroom" not in wxid:
+            continue
+        # 仅纳入本机确有本地消息表的会话；已彻底删除的会话其解密消息表已清除，不再列出
+        if table not in tables:
+            continue
+        try:
+            name = mods["contacts"].resolve_contact_name(wxid)
+        except Exception:
+            name = wxid
+        out.append({"username": wxid, "display_name": name, "table_name": table,
+                    "md5": md5hex(wxid), "chat_type": "group"})
+    out.sort(key=lambda x: x["display_name"])
+    return out
+
+
+def existing_message_tables():
+    """所有消息分片里真实存在的 Msg_<md5> 表名集合（用于判断会话是否有本地消息）。"""
+    mods = load_modules()
+    db = mods["db"]
+    out = set()
+    for dbp in db.get_message_dbs():
+        try:
+            con = sqlite3.connect(dbp)
+            for (n,) in con.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Msg_%'"):
+                out.add(n)
+            con.close()
+        except Exception:
+            pass
+    return out
+
+
+def list_contact_sessions(types=("private", "official", "service")):
+    """从 SessionTable 发现非群会话（私聊 / 客服 / 公众号），仅纳入确有消息表的会话。"""
+    mods = load_modules()
+    db = mods["db"]
+    try:
+        data_dir = db.find_data_dir()
+    except Exception:
+        return []
+    session_db = os.path.join(data_dir, "session", "session.db")
+    if not os.path.isfile(session_db):
+        return []
+    tables = existing_message_tables()
+    try:
+        my_id = db.get_my_wxid()
+    except Exception:
+        my_id = ""
+    con = sqlite3.connect(session_db)
+    con.row_factory = sqlite3.Row
+    try:
+        rows = con.execute(
+            "SELECT username, last_timestamp FROM SessionTable "
+            "WHERE username IS NOT NULL AND username<>'' AND last_timestamp>0 "
+            "ORDER BY last_timestamp DESC"
+        ).fetchall()
+    except Exception:
+        rows = []
+    finally:
+        con.close()
+    out = []
+    for r in rows:
+        wxid = r["username"]
+        ctype = classify_wxid(wxid)
+        if ctype not in types or wxid == my_id:
+            continue
+        tn = table_name(wxid)
+        if tn not in tables:
+            continue
+        try:
+            name = mods["contacts"].resolve_contact_name(wxid)
+        except Exception:
+            name = wxid
+        if not name or name == wxid:
+            if ctype == "official":
+                name = "公众号 " + wxid.split("@")[0]
+            elif ctype == "service":
+                name = "客服 " + wxid.split("@")[0]
+        out.append({"username": wxid, "display_name": name, "table_name": tn,
+                    "md5": md5hex(wxid), "chat_type": ctype,
+                    "last_timestamp": int(r["last_timestamp"] or 0)})
+    return out
+
+
+def resolve_name(wxid):
+    mods = load_modules()
+    try:
+        return mods["contacts"].resolve_nickname(wxid)
+    except Exception:
+        return wxid
+
+
+def my_wxid():
+    mods = load_modules()
+    return mods["db"].get_my_wxid()
+
+
+def _load_decrypt_all():
+    """复用 wechat-decrypt 的 decrypt_all.py 解密实现（避免另写一份加解密逻辑）。"""
+    global _decrypt_all
+    if _decrypt_all is not None:
+        return _decrypt_all
+    script = os.path.join(paths.CFG["wechat_tool_dir"], "scripts", "windows", "decrypt_all.py")
+    spec = importlib.util.spec_from_file_location("wechat_decrypt_all", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _decrypt_all = mod
+    return mod
+
+
+def _mtime(path):
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return 0.0
+
+
+def refresh_decrypted_shards(progress=None, cancel_check=None):
+    """源微信库比解密镜像新时重新解密对应消息分片。
+
+    应用读取的是 wechat-decrypt 的明文镜像，微信持续写入的是加密源库；
+    若不同步前刷新，点击“同步新消息”永远读不到最新聊天记录。
+    """
+    key_path = os.path.join(paths.CFG["wechat_tool_dir"], "key_windows.txt")
+    src_msg = os.path.join(paths.account_root(), "db_storage", "message")
+    dst_msg = os.path.join(paths.decrypted_db_root(), "message")
+    if not (os.path.isfile(key_path) and os.path.isdir(src_msg)):
+        return {"refreshed": [], "failed": []}
+    with open(key_path, "r", encoding="ascii") as f:
+        raw = bytes.fromhex(f.read().strip())
+    stale = []
+    for src in sorted(glob.glob(os.path.join(src_msg, "message_*.db"))):
+        name = os.path.basename(src)
+        if not re.fullmatch(r"message_\d+\.db", name):
+            continue
+        dst = os.path.join(dst_msg, name)
+        # WAL 里的新消息也要算作“源库已更新”
+        if max(_mtime(src), _mtime(src + "-wal")) <= _mtime(dst) + 0.5:
+            continue
+        stale.append((name, src, dst))
+    refreshed, failed = [], []
+    decrypt_all = _load_decrypt_all() if stale else None
+    for i, (name, src, dst) in enumerate(stale):
+        if cancel_check and cancel_check():
+            break
+        if progress:
+            progress({"phase": "decrypt", "shard": name, "index": i + 1,
+                      "total": len(stale), "scanned": 0, "inserted": 0})
+        try:
+            ok = decrypt_all.decrypt_db(raw, src, dst)
+        except Exception:
+            ok = False
+        (refreshed if ok else failed).append(name)
+    if refreshed:
+        load_modules()["db"].reset_caches()
+    return {"refreshed": refreshed, "failed": failed}
+
+
+def decrypt_status():
+    key_ok = os.path.isfile(os.path.join(paths.CFG["wechat_tool_dir"], "key_windows.txt"))
+    db_root = paths.decrypted_db_root()
+    dbs = 0
+    if os.path.isdir(os.path.join(db_root, "message")):
+        dbs = len([n for n in os.listdir(os.path.join(db_root, "message")) if n.startswith("message_") and n.endswith(".db")])
+    return {"key_ok": key_ok, "decrypted_db_root": db_root, "db_count": dbs}
+
+
+_WECHAT_MAIN = ("weixin.exe", "wechat.exe")
+
+
+def _tasklist_wechat():
+    """返回当前「个人微信」主进程 [(name_lower, pid), ...]（精确匹配进程名）。
+
+    注意：WeChatAppEx.exe / WeChatOCR.exe 为微信与「企业微信(WXWork)」共享的小程序
+    /OCR 运行时，企业微信运行时会拉起同名的 WeChatAppEx.exe。为避免把企业微信误判成
+    个人微信，这里只识别个人微信主程序 Weixin.exe/WeChat.exe。
+    """
+    try:
+        out = subprocess.run(
+            ["tasklist", "/FO", "CSV", "/NH"],
+            capture_output=True, text=True, errors="replace", timeout=6,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).stdout
+    except Exception:
+        return []
+    procs = []
+    for line in (out or "").splitlines():
+        parts = [p.strip().strip('"') for p in line.split('","')]
+        if len(parts) >= 2:
+            name = parts[0].strip('"').lower()
+            if name in _WECHAT_MAIN:
+                try:
+                    procs.append((name, int(parts[1])))
+                except ValueError:
+                    pass
+    return procs
+
+
+def wechat_main_running():
+    return bool(_tasklist_wechat())
+
+
+def wechat_running():
+    """个人微信主程序（Weixin.exe/WeChat.exe）是否仍在运行。"""
+    return wechat_main_running()
+
+
+def ensure_wechat_closed_for_delete():
+    """删除前的安全检查：个人微信主程序仍在运行则拦截（必须完全退出，含托盘）。
+
+    仅以个人微信主进程为准；企业微信拉起的 WeChatAppEx/WeChatOCR 不会被误判。
+    """
+    if wechat_main_running():
+        raise RuntimeError("微信主程序仍在运行，请完全退出微信（含托盘）后再清理。")
+
+
+def health():
+    acct = paths.account_root()
+    dec = decrypt_status()
+    usage = shutil.disk_usage(acct if os.path.isdir(acct) else paths.APP_ROOT)
+    return {
+        "ok": dec["key_ok"] and dec["db_count"] > 0 and os.path.isdir(acct),
+        "account_root": acct,
+        "account_exists": os.path.isdir(acct),
+        "key_ok": dec["key_ok"],
+        "decrypted_db_root": dec["decrypted_db_root"],
+        "db_count": dec["db_count"],
+        "wechat_running": wechat_running(),
+        "disk_free_gb": round(usage.free / 1024 ** 3, 1),
+        "backup_root": paths.CFG["backup_root"],
+        "cloud_sync_dir": paths.CFG.get("cloud_sync_dir") or "",
+        "report_root": paths.CFG["report_root"],
+    }

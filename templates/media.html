@@ -1,0 +1,453 @@
+{% extends "base.html" %}
+{% block title %}媒体与备份 · WeChatInsight{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>媒体与备份</h1><p>先盘点，再备份；备份校验通过后才允许清理</p></div>
+</div>
+
+<div class="sec">
+  <h3>1. 媒体盘点</h3>
+  <div class="row">
+    <div style="width:300px"><label>会话</label>
+      <select id="mGroup"><option value="">全部会话</option>{% for g in groups %}<option value="{{ g.id }}">{{ g.display_name }}</option>{% endfor %}</select>
+    </div>
+    <div style="width:140px"><label>开始</label><input type="date" id="mStart"></div>
+    <div style="width:140px"><label>结束</label><input type="date" id="mEnd"></div>
+    <div style="width:220px"><label>类型</label>
+      <div class="small"><label><input type="checkbox" class="mKind" value="image" checked> 图片（密文）</label>
+      <label><input type="checkbox" class="mKind" value="file" checked> 文件</label>
+      <label><input type="checkbox" class="mKind" value="video" checked> 视频</label></div>
+    </div>
+    <button class="btn pri" onclick="preview()">盘点</button>
+  </div>
+  <div class="small muted" id="mStats" style="margin-top:8px"></div>
+  <div id="mList" style="max-height:380px;overflow:auto;margin-top:10px"></div>
+</div>
+
+<div class="sec">
+  <h3>2. 执行备份</h3>
+  <p class="small muted">使用「1. 媒体盘点」中选定的会话与时间范围；选择「全部会话」时会逐个会话执行备份。备份按会话分目录存放。</p>
+  <div class="row">
+    <div style="flex:1;min-width:260px"><label>本地备份目录</label><input type="text" id="bTarget" value="{{ cfg.backup_root }}" onchange="saveForm()"></div>
+    <div style="flex:1;min-width:260px"><label>云盘同步目录（可留空）</label><input type="text" id="bCloud" value="{{ cfg.cloud_sync_dir }}" placeholder="如 D:\BaiduSync\WeChatBackup" onchange="saveForm()"></div>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <label class="small"><input type="checkbox" id="bDry" checked onchange="saveForm()"> 只演练，不复制</label>
+    <label class="small"><input type="checkbox" id="bDelLocal" onchange="saveForm()"> 本地备份校验后删除源文件（进隔离区）</label>
+    <label class="small"><input type="checkbox" id="bDelCloud" onchange="saveForm()"> 云交接后删除源文件</label>
+    <label class="small"><input type="checkbox" id="bCloudOk" onchange="saveForm()"> 我确认云盘已完成同步</label>
+    <label class="small"><input type="checkbox" id="bUnverified" onchange="saveForm()"> 包含未匹配视频</label>
+    <button class="btn pri" onclick="startBackup()">开始备份</button>
+  </div>
+  <div class="small muted" style="margin-top:6px">备份会自动跳过无法预览的特殊格式图片（WXAM 动图 / 表情），避免备份无用文件。</div>
+  <div class="progress" id="bProg" style="display:none"><div></div></div>
+  <div class="small muted" id="bMsg" style="margin-top:6px"></div>
+</div>
+
+<div class="sec">
+  <h3>3. 备份历史</h3>
+  {% if runs %}
+  <div class="datascroll" style="max-height:320px;overflow:auto">
+  <table>
+    <thead><tr><th>批次</th><th>会话</th><th>模式</th><th>统计</th><th>状态</th><th>时间</th></tr></thead>
+    <tbody>
+    {% for r in runs %}
+      <tr><td class="small">{{ r.id }}</td><td>{{ r.display_name }}</td><td>{{ '演练' if r.dry_run else '实际' }}</td>
+      <td class="small muted">{{ r.stats_text or '—' }}</td><td><span class="tag">{{ r.state }}</span></td>
+      <td class="small muted">{{ r.created_at | ts }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if runs %}<div class="small muted" style="margin-top:6px">仅显示最近 {{ runs|length }} 个批次，可在上方区域滚动查看。</div>{% endif %}
+  {% else %}<div class="empty">还没有备份批次</div>{% endif %}
+</div>
+
+<div class="sec">
+  <h3>4. 图片解密预览 / 导出</h3>
+  <p class="small muted">备份里的图片是微信加密的 <b>.dat</b>，不能直接打开。要看图需先获取「账户图片密钥」：请<b>保持微信登录</b>，在微信聊天里点开任意一张图片看大图，然后点「获取图片密钥」。密钥只取一次，会缓存在本机，之后可离线解密。<br>（备份仍保留原始 .dat，用于哈希校验与删除安全；此处的预览/导出只是额外生成可看的 jpg/png。）</p>
+  <div class="row" style="margin-top:8px">
+    <span class="small muted" id="kStatus">密钥状态：未知</span>
+    <button class="btn" onclick="keyStatus()">检查密钥</button>
+    <button class="btn pri" onclick="getKey()">获取图片密钥</button>
+    <a class="btn" href="/settings" style="margin-left:auto">去设置</a>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <div style="width:300px"><label>会话</label>
+      <select id="pGroup"><option value="">全部会话</option>{% for g in groups %}<option value="{{ g.id }}">{{ g.display_name }}</option>{% endfor %}</select>
+    </div>
+    <div style="width:150px"><label>开始（留空=全部）</label><input type="date" id="pStart"></div>
+    <div style="width:150px"><label>结束（留空=全部）</label><input type="date" id="pEnd"></div>
+    <button class="btn" onclick="listImages()">列出图片</button>
+  </div>
+  <div id="pList" style="max-height:420px;overflow:auto;margin-top:10px"></div>
+  <div class="row" style="margin-top:10px">
+    <div style="flex:1;min-width:260px"><label>导出目录（生成可预览 jpg/png）</label><input type="text" id="pTarget" value="{{ cfg.backup_root }}\_decrypted"></div>
+    <button class="btn pri" onclick="exportImages()">导出可预览图片</button>
+  </div>
+  <div class="progress" id="pProg" style="display:none"><div></div></div>
+  <div class="small muted" id="pMsg" style="margin-top:6px"></div>
+</div>
+
+<div class="sec">
+  <h3>5. 缓存清理</h3>
+  <div class="row">
+    <div style="width:300px"><label>会话</label>
+      <select id="cGroup"><option value="">全部会话</option>{% for g in groups %}<option value="{{ g.id }}">{{ g.display_name }}</option>{% endfor %}</select>
+    </div>
+    <label class="small"><input type="checkbox" id="cGlobal" checked> 包含全局 cache/temp</label>
+    <button class="btn" onclick="cachePreview()">预览</button>
+    <button class="btn danger" onclick="cacheClean()">清理（需退出微信）</button>
+  </div>
+  <div class="small muted" id="cStats" style="margin-top:8px"></div>
+  <div class="small muted" style="margin-top:6px">如提示“删除功能未启用”：请到 <a href="/settings">设置</a> 页打开「允许删除」开关后再试；清理前需完全退出微信。</div>
+</div>
+
+<div class="sec">
+  <h3>6. 隔离区（清理/删除的“回收站”）</h3>
+  <p class="small muted">这里存放被「清理」操作移出的文件：缓存清理的缩略图/空文件、以及备份后开启“删除源文件”的媒体。它们<b>不是立即永久删除</b>：会先在这里保留 {{ cfg.quarantine_retention_days }} 天，到期后复查 SHA-256 无误才真正删除；期间可随时恢复或手动彻底删除。永久删除前请确认已备份。</p>
+  <div class="row" style="margin:8px 0;align-items:center;gap:14px">
+    <span class="small"><b>共 {{ q_summary.count }} 项</b> · 合计 {{ "{:,}".format(q_summary.bytes) }} 字节 · 已到期 {{ q_summary.due }} 项</span>
+    <span style="flex:1"></span>
+    <button class="btn" onclick="purge(false)">清理到期项</button>
+    <button class="btn danger" onclick="purge(true)">立即永久删除全部</button>
+  </div>
+  {% if quarantine_items %}
+  <div style="max-height:360px;overflow:auto;border:1px solid var(--line,#eee);border-radius:8px">
+  <table>
+    <thead><tr><th>原路径</th><th class="num">大小</th><th>到期</th><th>状态</th></tr></thead>
+    <tbody>
+    {% for q in quarantine_items %}
+      <tr><td class="small">{{ q.original_path }}</td><td class="num small">{{ "{:,}".format(q.size or 0) }}</td>
+      <td class="small muted">{{ q.purge_after | ts }}</td><td><span class="tag">{{ q.state }}</span></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if q_summary.count > quarantine_items|length %}
+  <div class="small muted" style="margin-top:6px">为页面流畅，列表仅显示前 {{ quarantine_items|length }} 项（按到期时间升序），共 {{ q_summary.count }} 项。</div>
+  {% endif %}
+  {% else %}<div class="empty">隔离区为空</div>{% endif %}
+</div>
+
+<div class="sec" id="hardDeleteSec">
+  <h3>7. 彻底删除本机会话数据</h3>
+  <p class="small muted">针对「清理后重新登录微信，图片/文件仍在」：先把该会话的全部本机媒体（图片、文件、视频、缩略图）<b>强制备份并逐个 SHA-256 校验</b>，全部通过后再<b>永久删除</b>本机媒体文件，并删除本工具库中该会话的入库数据与解密副本明文表。<b>删除不可恢复。</b></p>
+  <div class="small" style="margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(220,50,50,.08);color:var(--danger,#d33)">
+    ⚠ 重要：微信的文字聊天记录保存在加密的 db_storage 中，本工具无法安全修改。<b>文字记录仍需你在微信客户端里用「清空聊天记录」清理。</b>本功能只彻底清除：① 本机媒体文件 ② 本工具入库数据 ③ 解密副本明文表。删除前请完全退出微信（含托盘）。
+  </div>
+  <div class="row">
+    <div style="width:320px"><label>会话</label>
+      <select id="hGroup">{% for g in groups %}<option value="{{ g.id }}">{{ g.display_name }}</option>{% endfor %}</select>
+    </div>
+    <button class="btn" onclick="hardPreview()">预览将删除内容</button>
+  </div>
+  <div class="small muted" id="hStats" style="margin-top:8px"></div>
+  <div class="row" style="margin-top:10px">
+    <div style="flex:1;min-width:280px"><label>强制备份目录</label><input type="text" id="hTarget" value="{{ cfg.backup_root }}"></div>
+    <div style="width:280px"><label>输入会话名称以确认</label><input type="text" id="hConfirm" placeholder="需与上方会话名完全一致"></div>
+    <button class="btn danger" onclick="hardDelete()">彻底删除</button>
+  </div>
+  <div class="progress" id="hProg" style="display:none"><div></div></div>
+  <div class="small muted" id="hMsg" style="margin-top:6px"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+function pad(n){ return String(n).padStart(2,'0'); }
+function setRange(days){
+  const end = new Date(), start = new Date(); start.setDate(end.getDate()-days+1);
+  document.getElementById('mEnd').value = end.getFullYear()+'-'+pad(end.getMonth()+1)+'-'+pad(end.getDate());
+  document.getElementById('mStart').value = start.getFullYear()+'-'+pad(start.getMonth()+1)+'-'+pad(start.getDate());
+}
+function kinds(){ return [...document.querySelectorAll('.mKind:checked')].map(x=>x.value); }
+function rangeTs(){
+  return {
+    start: Math.floor(new Date(document.getElementById('mStart').value+'T00:00:00').getTime()/1000),
+    end: Math.floor(new Date(document.getElementById('mEnd').value+'T00:00:00').getTime()/1000)+86400
+  };
+}
+async function preview(){
+  const gid = document.getElementById('mGroup').value, r = rangeTs();
+  const p = new URLSearchParams({group_id:gid, start_ts:r.start, end_ts:r.end,
+    include_unverified: document.getElementById('bUnverified').checked ? '1':'0'});
+  kinds().forEach(k=>p.append('kind',k));
+  const box = document.getElementById('mList');
+  box.innerHTML = '<div class="empty">盘点中…</div>';
+  try {
+    const d = await api('/api/media/inventory?'+p.toString());
+    document.getElementById('mStats').textContent = `共 ${d.stats.count} 项，${bytes(d.stats.bytes)}，缺失 ${d.stats.missing} 项` + (d.truncated ? '；列表仅显示前 800 项' : '');
+    box.innerHTML = `<table><thead><tr><th>类型</th><th>月份</th><th>文件</th><th class="num">大小</th><th>状态</th></tr></thead><tbody>` +
+      d.items.map(i=>`<tr><td><span class="tag">${i.kind}</span></td><td class="small">${i.month}</td>
+      <td class="small">${esc(i.name)}</td><td class="num small">${bytes(i.size)}</td>
+      <td>${i.verified?'<span class="tag ok">已定位</span>':'<span class="tag warn">'+esc(i.note||'未验证')+'</span>'}</td></tr>`).join('') + '</tbody></table>';
+  } catch(e){ box.innerHTML = '<div class="empty">'+esc(e.message)+'</div>'; }
+}
+async function startBackup(){
+  saveForm();
+  const gid = document.getElementById('mGroup').value, r = rangeTs();
+  const dry = document.getElementById('bDry').checked;
+  if (!dry && !confirm('将执行真实文件复制（不删除源文件），继续？')) return;
+  const cloudOk = document.getElementById('bCloudOk').checked;
+  const delCloud = document.getElementById('bDelCloud').checked;
+  if (delCloud && !cloudOk) return toast('勾选“云交接后删除”前，请先确认云盘已同步');
+  if((document.getElementById('bDelLocal').checked || delCloud) && !confirm('删除会先把源文件移入隔离区，确认继续？')) return;
+  const body = {
+    group_id: gid ? Number(gid) : null, start_ts: r.start, end_ts: r.end, kinds: kinds(),
+    target_dir: document.getElementById('bTarget').value.trim(),
+    cloud_dir: document.getElementById('bCloud').value.trim(),
+    dry_run: document.getElementById('bDry').checked,
+    delete_after_local: document.getElementById('bDelLocal').checked,
+    delete_after_cloud: delCloud,
+    cloud_confirmed: cloudOk,
+    include_unverified: document.getElementById('bUnverified').checked
+  };
+  try {
+    const r2 = await api('/api/backup', {method:'POST', body});
+    const box = document.getElementById('bProg'), bar = box.firstElementChild;
+    box.style.display='block';
+    track(r2.job_id, bar, '备份');
+  } catch(e){ toast(e.message); }
+}
+function stepTip(p){
+  if (!p || !p.step_label) return '';
+  return `（第 ${p.step_index||1}/${p.step_total||1} 步 · ${p.step_label}）`;
+}
+function track(jobId, bar, label){
+  pollJob(jobId, j=>{
+    const p = j.progress || {}, s = p.stats || {};
+    if (p.total) bar.style.width = Math.min(96, p.done/p.total*100)+'%';
+    document.getElementById('bMsg').textContent = `${label}${stepTip(p)} ${p.done||0}/${p.total||0} · 已备份 ${s.verified||0} · 失败 ${s.failed||0}` + (s.skipped_unpreviewable ? ` · 跳过特殊格式 ${s.skipped_unpreviewable}` : '');
+  }, j=>{
+    bar.style.width='100%';
+    if(j.state==='completed'){ toast('任务完成'); setTimeout(()=>location.reload(),900); }
+    else toast('任务失败：'+(j.message||''),7000);
+  });
+}
+async function cachePreview(){
+  const gid = document.getElementById('cGroup').value;
+  const d = await api('/api/cache/preview?group_id='+gid);
+  document.getElementById('cStats').textContent = `可清理 ${d.count} 个文件，${bytes(d.bytes)}；微信${d.wechat_running?'正在运行':'未运行'}`;
+}
+async function cacheClean(){
+  if(!confirm('清理会先把文件移入隔离区，且需要微信已退出。继续？')) return;
+  const gid = document.getElementById('cGroup').value;
+  const body = {group_id: gid ? Number(gid) : null, include_global:document.getElementById('cGlobal').checked, dry_run:false};
+  try{
+    const r = await api('/api/cache/clean', {method:'POST', body});
+    toast('清理任务已提交');
+    pollJob(r.job_id, null, j=>{ if(j.state==='completed'){ toast('清理完成'); setTimeout(()=>location.reload(),800);} else toast('清理失败：'+(j.message||''),6000); });
+  }catch(e){ toast(e.message); }
+}
+async function purge(force){
+  if(force && !confirm('立即永久删除隔离区全部文件？不可恢复。')) return;
+  try{ const r = await api('/api/quarantine/purge', {method:'POST', body:{force}}); toast('已删除 '+(r.purged||0)+' 项'); location.reload(); }
+  catch(e){ toast(e.message); }
+}
+function saveForm(){
+  const s = {
+    target: document.getElementById('bTarget').value,
+    cloud: document.getElementById('bCloud').value,
+    dry: document.getElementById('bDry').checked,
+    delLocal: document.getElementById('bDelLocal').checked,
+    delCloud: document.getElementById('bDelCloud').checked,
+    cloudOk: document.getElementById('bCloudOk').checked,
+    unverified: document.getElementById('bUnverified').checked
+  };
+  localStorage.setItem('wi_backup_form', JSON.stringify(s));
+}
+function loadForm(){
+  try {
+    const s = JSON.parse(localStorage.getItem('wi_backup_form') || '{}');
+    if (s.target) document.getElementById('bTarget').value = s.target;
+    if (s.cloud !== undefined) document.getElementById('bCloud').value = s.cloud;
+    if (typeof s.dry === 'boolean') document.getElementById('bDry').checked = s.dry;
+    document.getElementById('bDelLocal').checked = !!s.delLocal;
+    document.getElementById('bDelCloud').checked = !!s.delCloud;
+    document.getElementById('bCloudOk').checked = !!s.cloudOk;
+    document.getElementById('bUnverified').checked = !!s.unverified;
+  } catch(e) {}
+}
+function setRangeP(days){
+  const end = new Date(), start = new Date(); start.setDate(end.getDate()-days+1);
+  document.getElementById('pEnd').value = end.getFullYear()+'-'+pad(end.getMonth()+1)+'-'+pad(end.getDate());
+  document.getElementById('pStart').value = start.getFullYear()+'-'+pad(start.getMonth()+1)+'-'+pad(start.getDate());
+}
+function pRangeTs(){
+  const sv = document.getElementById('pStart').value, ev = document.getElementById('pEnd').value;
+  return {
+    start: sv ? Math.floor(new Date(sv+'T00:00:00').getTime()/1000) : null,
+    end: ev ? Math.floor(new Date(ev+'T00:00:00').getTime()/1000)+86400 : null
+  };
+}
+async function keyStatus(){
+  const st = document.getElementById('kStatus');
+  try{
+    const d = await api('/api/media/image-key/status');
+    if (d.has_key){
+      const when = d.updated ? new Date(d.updated*1000).toLocaleString() : '';
+      st.textContent = '密钥状态：已缓存' + (when ? '（'+when+'）' : '') + (d.xor!=null ? '，XOR='+d.xor : '');
+    } else {
+      st.textContent = '密钥状态：未获取（请先看大图再点“获取图片密钥”）';
+    }
+  }catch(e){ st.textContent = '密钥状态：检查失败 '+e.message; }
+}
+async function getKey(){
+  const st = document.getElementById('kStatus');
+  st.textContent = '正在启动密钥扫描…（请现在在微信里点开一张图片看大图，并保持 1–2 分钟）';
+  try{
+    const res = await api('/api/media/image-key', {method:'POST', body:{timeout:180}});
+    if (!res || res.job_id == null){ st.textContent = '密钥状态：获取失败'; return toast((res&&res.hint)||'未获取到密钥', 8000); }
+    pollJob(res.job_id, j=>{
+      const p = j.progress || {};
+      if (p.scanned_mb != null){
+        st.textContent = `扫描中：已扫 ${p.scanned_mb} MB（${p.phase==='exact'?'精确匹配':'全量匹配'}）· 请保持微信大图打开…`;
+      } else {
+        st.textContent = '扫描中…请保持微信大图打开';
+      }
+    }, j=>{
+      if (j.state === 'completed'){
+        const r = (j.progress && j.progress.result) || {};
+        st.textContent = '密钥状态：已获取 ' + (r.masked||'') + '（已缓存）';
+        toast('图片密钥获取成功');
+      } else {
+        st.textContent = '密钥状态：未获取到';
+        toast('未获取到密钥：' + (j.message||imagedec_hint()), 9000);
+      }
+    });
+  }catch(e){ st.textContent = '密钥状态：获取失败'; toast(e.message, 8000); }
+}
+function imagedec_hint(){ return '请保持微信登录，在聊天中点开一张图片看大图后再重试'; }
+async function listImages(){
+  const gid = document.getElementById('pGroup').value, r = pRangeTs();
+  const box = document.getElementById('pList');
+  box.innerHTML = '<div class="empty">读取中…</div>';
+  try{
+    const p = new URLSearchParams({group_id:gid, kind:'image', thumbs:'0'});
+    if (r.start != null) p.set('start_ts', r.start);
+    if (r.end != null) p.set('end_ts', r.end);
+    const d = await api('/api/media/inventory?'+p.toString());
+    if (!d.items.length){ box.innerHTML = '<div class="empty">该时间段没有图片</div>'; return; }
+    box.innerHTML = `<table><thead><tr><th>月份</th><th>文件</th><th class="num">大小</th><th>状态</th><th>操作</th></tr></thead><tbody>` +
+      d.items.map(i=>{
+        const rel = i.rel_source || '';
+        const thumb = /_t\.dat$|_h\.dat$/i.test(i.name || '');
+        const btns = (rel && i.verified && !thumb)
+          ? `<button class="btn small" onclick="previewImg('${encodeURIComponent(rel)}','${esc(i.name)}')">预览</button> <a class="btn small" href="/api/media/preview?download=1&rel=${encodeURIComponent(rel)}">下载</a>`
+          : '<span class="small muted">—</span>';
+        return `<tr><td class="small">${i.month}</td><td class="small">${esc(i.name)}</td>
+          <td class="num small">${bytes(i.size)}</td>
+          <td>${i.verified?'<span class="tag ok">已定位</span>':'<span class="tag warn">'+esc(i.note||'未验证')+'</span>'}</td>
+          <td>${btns}</td></tr>`;
+      }).join('') + '</tbody></table>';
+  }catch(e){ box.innerHTML = '<div class="empty">'+esc(e.message)+'</div>'; }
+}
+async function previewImg(rel, name){
+  try{
+    rel = decodeURIComponent(rel);
+    const r = await fetch('/api/media/preview?rel='+encodeURIComponent(rel));
+    if (!r.ok){
+      let msg = '预览失败';
+      try{ const j = await r.json(); msg = j.error || msg; }catch(e){}
+      return toast(msg, 8000);
+    }
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:9999;display:flex;align-items:center;justify-content:center;cursor:zoom-out';
+    const img = document.createElement('img');
+    img.src = url; img.style.cssText = 'max-width:92vw;max-height:92vh;box-shadow:0 8px 40px rgba(0,0,0,.6);border-radius:6px';
+    const cap = document.createElement('div');
+    cap.textContent = name || ''; cap.style.cssText = 'position:absolute;bottom:18px;color:#fff;font-size:13px;opacity:.85';
+    ov.appendChild(img); ov.appendChild(cap);
+    ov.onclick = ()=>{ URL.revokeObjectURL(url); ov.remove(); };
+    document.body.appendChild(ov);
+  }catch(e){ toast(e.message); }
+}
+async function exportImages(){
+  const gid = document.getElementById('pGroup').value, r = pRangeTs();
+  const target = document.getElementById('pTarget').value.trim();
+  if (!target) return toast('请填写导出目录');
+  const box = document.getElementById('pProg'), bar = box.firstElementChild;
+  box.style.display = 'block'; bar.style.width = '0%';
+  document.getElementById('pMsg').textContent = '提交导出任务…';
+  try{
+    const res = await api('/api/media/export-images', {method:'POST', body:{group_id:gid ? Number(gid) : null, start_ts:r.start, end_ts:r.end, target_dir:target}});
+    pollJob(res.job_id, j=>{
+      const p = j.progress || {}, s = p.stats || {};
+      if (p.total) bar.style.width = Math.min(96, p.done/p.total*100)+'%';
+      document.getElementById('pMsg').textContent = `导出${stepTip(p)} ${p.done||0}/${p.total||0} · 成功 ${s.ok||0} · 跳过 ${s.skipped||0} · 失败 ${s.failed||0} · 不支持 ${s.unsupported||0}`;
+    }, j=>{
+      bar.style.width = '100%';
+      if (j.state === 'completed'){
+        const s = (j.progress && j.progress.result) || {};
+        document.getElementById('pMsg').textContent = '导出完成 → ' + (s.target || target);
+        toast('导出完成：成功 ' + (s.ok||0) + ' 张');
+      } else {
+        document.getElementById('pMsg').textContent = '导出失败：' + (j.message||'');
+        toast('导出失败：' + (j.message||''), 8000);
+      }
+    });
+  }catch(e){ toast(e.message, 8000); }
+}
+let hLastPreview = null;
+async function hardPreview(){
+  const gid = document.getElementById('hGroup').value;
+  const box = document.getElementById('hStats');
+  box.textContent = '预览中…';
+  try{
+    const d = await api('/api/hard-delete/preview?group_id='+gid);
+    hLastPreview = d;
+    const m = d.media || {}, bk = m.by_kind || {};
+    box.innerHTML = `会话：<b>${esc(d.group.display_name)}</b> · 本机媒体 ${m.count||0} 个（${bytes(m.bytes||0)}）`
+      + ` · 附件/图片 ${bk.attach||0} · 文件 ${bk.file||0} · 视频 ${bk.video||0}`
+      + ` · 入库消息 ${d.messages||0} 条 · 解密副本命中 ${(d.decrypted_shards||[]).length} 个分片`;
+    const st = [];
+    st.push(d.wechat_running ? '<span class="tag warn">微信正在运行（删除前必须完全退出）</span>' : '<span class="tag ok">微信未运行</span>');
+    st.push(d.allow_hard_delete ? '<span class="tag ok">彻底删除开关已开启</span>' : '<span class="tag warn">彻底删除开关未开启（请到设置打开）</span>');
+    box.innerHTML += '<div style="margin-top:6px">'+st.join(' ')+'</div>';
+  }catch(e){ box.textContent = '预览失败：'+e.message; }
+}
+async function hardDelete(){
+  const sel = document.getElementById('hGroup');
+  const gid = sel.value;
+  const name = sel.selectedOptions[0] ? sel.selectedOptions[0].textContent.trim() : '';
+  const confirmName = document.getElementById('hConfirm').value.trim();
+  const target = document.getElementById('hTarget').value.trim();
+  if (!target) return toast('请填写强制备份目录');
+  if (confirmName !== name) return toast('会话名不匹配：请准确输入「'+name+'」');
+  let d = hLastPreview;
+  if (!d || String(d.group.id) !== String(gid)) d = await api('/api/hard-delete/preview?group_id='+gid);
+  if (d.wechat_running) return toast('请先完全退出微信（含托盘）后再试');
+  if (!d.allow_hard_delete) return toast('请先到「设置」打开「允许彻底删除」开关');
+  const m = d.media || {};
+  if (!confirm(`即将彻底删除会话「${name}」：\n本机媒体 ${m.count||0} 个（${bytes(m.bytes||0)}）\n入库消息 ${d.messages||0} 条\n\n会先强制备份到：\n${target}\n\n此操作不可恢复，确认继续？`)) return;
+  const body = {group_id:Number(gid), confirm_name:confirmName, target_dir:target};
+  try{
+    const r = await api('/api/hard-delete', {method:'POST', body});
+    const box = document.getElementById('hProg'), bar = box.firstElementChild;
+    box.style.display='block'; bar.style.width='0%';
+    document.getElementById('hMsg').textContent = '已提交，开始强制备份…';
+    pollJob(r.job_id, j=>{
+      const p = j.progress || {}, s = p.stats || {};
+      if (p.total) bar.style.width = Math.min(96, p.done/p.total*100)+'%';
+      const phase = p.step_label || (p.phase === 'delete' ? '永久删除' : '强制备份校验');
+      const pos = p.step_total ? `（第 ${p.step_index||1}/${p.step_total} 步）` : '';
+      document.getElementById('hMsg').textContent = `${phase}${pos} ${p.done||0}/${p.total||0} · 已备份 ${s.backed_up||0} · 已删除 ${s.deleted||0}`;
+    }, j=>{
+      bar.style.width = '100%';
+      if (j.state === 'completed'){
+        const s = (j.progress && j.progress.result) || {};
+        document.getElementById('hMsg').textContent = `完成：删除媒体 ${s.deleted||0} 个，入库消息 ${s.messages_deleted||0} 条；备份目录 ${s.target_dir||target}`;
+        toast('彻底删除完成');
+        setTimeout(()=>location.reload(), 1500);
+      } else {
+        toast('彻底删除失败：'+((j.message||'').split('\n')[0]), 9000);
+      }
+    });
+  }catch(e){ toast(e.message, 8000); }
+}
+setRange(30);
+loadForm();
+</script>
+{% endblock %}

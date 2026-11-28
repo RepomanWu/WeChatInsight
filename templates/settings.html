@@ -1,0 +1,376 @@
+{% extends "base.html" %}
+{% block title %}设置 · WeChatInsight{% endblock %}
+{% block content %}
+<div class="head"><div><h1>设置</h1><p>路径与开关保存在本机；删除相关开关默认关闭</p></div></div>
+
+<div class="sec">
+  <h3>目录</h3>
+  <div class="row">
+    <div style="flex:1;min-width:260px"><label>本地备份根目录</label><input type="text" id="backupRoot" value="{{ cfg.backup_root }}"></div>
+    <div style="flex:1;min-width:260px"><label>云盘同步目录（留空则仅本地）</label><input type="text" id="cloudDir" value="{{ cfg.cloud_sync_dir }}"></div>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <div style="flex:1;min-width:260px"><label>报告库目录</label><input type="text" id="reportRoot" value="{{ cfg.report_root }}"></div>
+    <div style="width:180px"><label>隔离区保留天数</label><input type="number" id="retention" min="0" value="{{ cfg.quarantine_retention_days }}"></div>
+  </div>
+</div>
+
+<div class="sec">
+  <h3>删除开关</h3>
+  <div class="grid g2">
+    <div class="card">
+      <h3>允许执行删除</h3>
+      <p class="hint">总开关关闭时，备份和缓存清理都不会移动任何源文件。</p>
+      <label class="small" style="margin-top:8px"><input type="checkbox" id="allowDelete" {{ 'checked' if settings.allow_delete == '1' }}> 允许删除</label>
+    </div>
+    <div class="card">
+      <h3>默认清理策略</h3>
+      <label class="small"><input type="checkbox" id="delLocal" {{ 'checked' if settings.delete_after_local == '1' }}> 本地备份校验后删除源文件</label><br>
+      <label class="small"><input type="checkbox" id="delCloud" {{ 'checked' if settings.delete_after_cloud == '1' }}> 云交接后删除源文件（仍需每次确认云盘已同步）</label>
+    </div>
+  </div>
+  <div class="card" style="margin-top:12px;border-color:var(--danger,#d33)">
+    <h3>允许彻底删除（危险）</h3>
+    <p class="hint">开启后，「媒体与备份」页会启用「彻底删除本机会话数据」：会先强制备份并逐个 SHA-256 校验，再<b>永久删除</b>该会话的本机媒体，并删除本工具库里的该会话入库数据与解密副本明文表。<b>删除不可恢复。</b></p>
+    <label class="small" style="margin-top:8px"><input type="checkbox" id="allowHardDelete" {{ 'checked' if settings.allow_hard_delete == '1' }}> 允许彻底删除本机会话数据</label>
+  </div>
+  <div class="small muted" style="margin-top:10px">程序不会删除聊天文本，也不会修改 db_storage。文本清理请在微信内“清空聊天记录”。</div>
+</div>
+
+<div class="sec">
+  <h3>LLM 总结（可选）</h3>
+  <p class="small muted">兼容 OpenAI 接口；不填则只使用规则版摘要。密钥仅保存在本机 app.db。</p>
+  <div class="row" style="margin-top:8px">
+    <div style="flex:1;min-width:240px"><label>Base URL</label><input type="text" id="llmBase" value="{{ settings.llm_base_url }}" placeholder="https://api.openai.com"></div>
+    <div style="flex:1;min-width:200px"><label>模型</label><input type="text" id="llmModel" value="{{ settings.llm_model }}" placeholder="gpt-4o-mini"></div>
+  </div>
+  <div style="margin-top:10px"><label>API Key</label><input type="password" id="llmKey" value="{{ settings.llm_api_key }}"></div>
+</div>
+
+<div class="sec">
+  <h3>定时同步与报告</h3>
+  <p class="small muted">开启后按设定时间自动同步全部已纳管会话并生成报告；服务需保持运行。周报按自然周区间生成。</p>
+  <div class="row" style="margin-top:8px">
+    <label class="small"><input type="checkbox" id="schedEnabled" {{ 'checked' if settings.sched_enabled == '1' }}> 启用定时任务</label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <div style="width:200px"><label>执行频率</label>
+      <select id="schedMode">
+        <option value="daily" {{ 'selected' if settings.sched_mode != 'interval' }}>每天</option>
+        <option value="interval" {{ 'selected' if settings.sched_mode == 'interval' }}>每 N 天</option>
+      </select>
+    </div>
+    <div style="width:120px"><label>间隔天数</label><input type="number" id="schedInterval" min="1" value="{{ settings.sched_interval_days or 1 }}"></div>
+    <div style="width:140px"><label>执行时间</label><input type="text" id="schedTime" placeholder="06:00" value="{{ settings.sched_time or '06:00' }}"></div>
+    <div style="width:180px"><label>日报</label><label class="small"><input type="checkbox" id="schedDaily" {{ 'checked' if settings.sched_daily_report == '1' }}> 同步后生成日报</label></div>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <div style="width:180px"><label>周报</label><label class="small"><input type="checkbox" id="schedWeek" {{ 'checked' if settings.sched_week_enabled == '1' }}> 启用周报</label></div>
+    <div style="width:120px"><label>星期</label>
+      <select id="schedWeekDay">
+        {% for w in range(1, 8) %}
+        <option value="{{ w }}" {{ 'selected' if (settings.sched_week_day or '1')|int == w }}>周{{ ['一','二','三','四','五','六','日'][w-1] }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div style="width:140px"><label>执行时间</label><input type="text" id="schedWeekTime" placeholder="06:00" value="{{ settings.sched_week_time or '06:00' }}"></div>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button class="btn" onclick="runNow('day')">立即同步并生成日报</button>
+    <button class="btn" onclick="runNow('week')">立即同步并生成周报</button>
+    <button class="btn" onclick="runNow('all')">立即同步并生成日报 + 周报</button>
+    <span class="small muted" id="schedMsg"></span>
+  </div>
+</div>
+
+<div class="sec">
+  <h3>报告推送</h3>
+  <p class="small muted">报告生成后推送「摘要 + 技术焦点」到以下渠道；邮件可附带报告 ZIP。多个渠道可同时启用。</p>
+  <div class="card" style="margin-top:10px">
+    <h3>推送范围</h3>
+    <p class="hint">所有日报/周报都会生成并保存到报告库；这里只决定哪些会话的报告进入机器人/邮箱推送。</p>
+    <div class="row" style="margin-top:8px">
+      <div style="width:240px"><label>范围</label>
+        <select id="pushScope">
+          <option value="all" {{ 'selected' if (settings.push_scope or 'all') == 'all' }}>全部会话</option>
+          <option value="include" {{ 'selected' if settings.push_scope == 'include' }}>仅推送选中的会话</option>
+          <option value="exclude" {{ 'selected' if settings.push_scope == 'exclude' }}>推送选中以外的（即不推送选中的）</option>
+        </select>
+      </div>
+      <div style="flex:1;min-width:240px"><label>筛选会话</label><input type="text" id="pushFilter" placeholder="输入名称筛选，如：CRM"></div>
+    </div>
+    <div class="row" style="margin-top:10px;align-items:flex-start">
+      <div style="flex:1;min-width:260px"><label>已纳管会话（可按住 Ctrl 多选）</label>
+        <select id="pushPool" multiple size="7" style="width:100%"></select>
+      </div>
+      <div style="width:100px;padding-top:24px"><button class="btn" onclick="pushAdd()">加入 →</button></div>
+      <div style="flex:1;min-width:260px"><label>已选（<span id="pushCount">0</span>）</label>
+        <div id="pushChips" style="min-height:148px;max-height:148px;overflow:auto;border:1px solid var(--line,#e3e8ef);border-radius:8px;padding:6px"></div>
+      </div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:10px">
+    <h3>邮件（SMTP）</h3>
+    <label class="small" style="margin-top:8px"><input type="checkbox" id="mailEnabled" {{ 'checked' if settings.mail_enabled == '1' }}> 启用邮件推送</label>
+    <div class="row" style="margin-top:10px">
+      <div style="flex:1;min-width:220px"><label>SMTP 主机</label><input type="text" id="smtpHost" value="{{ settings.smtp_host }}" placeholder="smtp.qq.com"></div>
+      <div style="width:110px"><label>端口</label><input type="number" id="smtpPort" min="1" value="{{ settings.smtp_port or 465 }}"></div>
+      <div style="width:170px"><label>加密方式</label>
+        <select id="smtpSsl">
+          <option value="1" {{ 'selected' if settings.smtp_ssl != '0' }}>SSL（465）</option>
+          <option value="0" {{ 'selected' if settings.smtp_ssl == '0' }}>STARTTLS（587）</option>
+        </select>
+      </div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <div style="flex:1;min-width:220px"><label>账号</label><input type="text" id="smtpUser" value="{{ settings.smtp_user }}" placeholder="user@example.com"></div>
+      <div style="flex:1;min-width:220px"><label>授权码 / 密码</label><input type="password" id="smtpPass" value="{{ settings.smtp_pass }}"></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <div style="flex:1;min-width:220px"><label>发件人（留空同账号）</label><input type="text" id="mailFrom" value="{{ settings.mail_from }}"></div>
+      <div style="flex:1;min-width:220px"><label>收件人（多个用逗号分隔）</label><input type="text" id="mailTo" value="{{ settings.mail_to }}"></div>
+    </div>
+  </div>
+  <div class="grid g2" style="margin-top:12px">
+    <div class="card">
+      <h3>企业微信机器人</h3>
+      <label>Webhook 地址</label>
+      <input type="text" id="wecomWebhook" value="{{ settings.wecom_webhook }}" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...">
+    </div>
+    <div class="card">
+      <h3>钉钉机器人</h3>
+      <label>Webhook 地址</label>
+      <input type="text" id="dingtalkWebhook" value="{{ settings.dingtalk_webhook }}" placeholder="https://oapi.dingtalk.com/robot/send?access_token=...">
+      <label style="margin-top:8px">加签密钥（可选）</label>
+      <input type="password" id="dingtalkSecret" value="{{ settings.dingtalk_secret }}">
+    </div>
+    <div class="card">
+      <h3>飞书机器人</h3>
+      <label>Webhook 地址</label>
+      <input type="text" id="feishuWebhook" value="{{ settings.feishu_webhook }}" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/...">
+      <label style="margin-top:8px">加签密钥（可选）</label>
+      <input type="password" id="feishuSecret" value="{{ settings.feishu_secret }}">
+    </div>
+    <div class="card">
+      <h3>上次定时结果</h3>
+      <p class="hint" id="schedStatus">加载中…</p>
+    </div>
+  </div>
+</div>
+
+<div class="sec">
+  <h3>版本与更新</h3>
+  <p class="small muted">当前版本 <b>v{{ app_version }}</b>。配置版本清单地址后，启动页面会自动检查新版本并在顶部提示。</p>
+  <div class="row" style="margin-top:10px">
+    <div style="flex:1;min-width:280px">
+      <label>版本清单地址（JSON，留空不检查）</label>
+      <input type="text" id="updateUrl" value="{{ settings.update_url }}" placeholder="https://example.com/wechatinsight-version.json">
+    </div>
+    <button class="btn" onclick="checkVersion(true)">检查更新</button>
+    <span class="small muted" id="verMsg"></span>
+  </div>
+  <p class="hint" style="margin-top:8px">清单格式：{"version": "1.1.0", "download": "下载地址", "notes": "更新说明"}</p>
+</div>
+
+<div class="row" style="margin-top:16px">
+  <button class="btn pri" onclick="save()">保存设置</button>
+  <span class="small muted" id="smsg"></span>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function save(){
+  const body = {
+    settings: {
+      allow_delete: document.getElementById('allowDelete').checked ? '1':'0',
+      allow_hard_delete: document.getElementById('allowHardDelete').checked ? '1':'0',
+      delete_after_local: document.getElementById('delLocal').checked ? '1':'0',
+      delete_after_cloud: document.getElementById('delCloud').checked ? '1':'0',
+      llm_base_url: document.getElementById('llmBase').value.trim(),
+      llm_model: document.getElementById('llmModel').value.trim(),
+      llm_api_key: document.getElementById('llmKey').value.trim(),
+      sched_enabled: document.getElementById('schedEnabled').checked ? '1':'0',
+      sched_mode: document.getElementById('schedMode').value,
+      sched_interval_days: String(Number(document.getElementById('schedInterval').value || 1)),
+      sched_time: document.getElementById('schedTime').value.trim() || '06:00',
+      sched_daily_report: document.getElementById('schedDaily').checked ? '1':'0',
+      sched_week_enabled: document.getElementById('schedWeek').checked ? '1':'0',
+      sched_week_day: document.getElementById('schedWeekDay').value,
+      sched_week_time: document.getElementById('schedWeekTime').value.trim() || '06:00',
+      mail_enabled: document.getElementById('mailEnabled').checked ? '1':'0',
+      smtp_host: document.getElementById('smtpHost').value.trim(),
+      smtp_port: String(Number(document.getElementById('smtpPort').value || 465)),
+      smtp_ssl: document.getElementById('smtpSsl').value,
+      smtp_user: document.getElementById('smtpUser').value.trim(),
+      smtp_pass: document.getElementById('smtpPass').value,
+      mail_from: document.getElementById('mailFrom').value.trim(),
+      mail_to: document.getElementById('mailTo').value.trim(),
+      wecom_webhook: document.getElementById('wecomWebhook').value.trim(),
+      feishu_webhook: document.getElementById('feishuWebhook').value.trim(),
+      feishu_secret: document.getElementById('feishuSecret').value.trim(),
+      dingtalk_webhook: document.getElementById('dingtalkWebhook').value.trim(),
+      dingtalk_secret: document.getElementById('dingtalkSecret').value.trim(),
+      push_scope: document.getElementById('pushScope').value,
+      push_group_ids: JSON.stringify([...pushSel.keys()]),
+      update_url: document.getElementById('updateUrl').value.trim()
+    },
+    config: {
+      backup_root: document.getElementById('backupRoot').value.trim(),
+      cloud_sync_dir: document.getElementById('cloudDir').value.trim(),
+      report_root: document.getElementById('reportRoot').value.trim(),
+      quarantine_retention_days: Number(document.getElementById('retention').value || 7)
+    }
+  };
+  try{
+    await api('/api/settings', {method:'POST', body});
+    dirty = false;
+    document.getElementById('smsg').textContent = '';
+    toast('已保存');
+  }
+  catch(e){ toast(e.message); }
+}
+
+/* ---------- 推送范围选择 ---------- */
+const PUSH_GROUPS = {{ push_groups|tojson }};
+const pushSel = new Map();
+
+function pushTypeLabel(t){
+  return t === 'private' ? '私聊' : (t === 'group' ? '群聊' :
+    (t === 'official' ? '公众号' : (t === 'service' ? '客服' : '')));
+}
+function pushRenderPool(){
+  const kw = (document.getElementById('pushFilter').value || '').trim().toLowerCase();
+  const sel = document.getElementById('pushPool');
+  sel.innerHTML = '';
+  const list = PUSH_GROUPS.filter(g => !pushSel.has(Number(g.id)) &&
+    (!kw || String(g.display_name || '').toLowerCase().includes(kw)));
+  list.slice(0, 300).forEach(g => {
+    const o = document.createElement('option');
+    o.value = g.id;
+    const t = pushTypeLabel(g.chat_type);
+    o.textContent = (g.display_name || ('#' + g.id)) + (t ? '（' + t + '）' : '');
+    sel.appendChild(o);
+  });
+  if (!list.length){
+    const o = document.createElement('option');
+    o.disabled = true; o.textContent = '没有匹配的会话';
+    sel.appendChild(o);
+  }
+}
+function pushRenderChips(){
+  const box = document.getElementById('pushChips');
+  box.innerHTML = '';
+  document.getElementById('pushCount').textContent = pushSel.size;
+  if (!pushSel.size){
+    box.innerHTML = '<span class="small muted">尚未选择会话</span>';
+    return;
+  }
+  pushSel.forEach((name, id) => {
+    const s = document.createElement('span');
+    s.className = 'tag pri';
+    s.style.cssText = 'margin:0 4px 4px 0;cursor:pointer';
+    s.title = '点击移除';
+    s.textContent = name + ' ×';
+    s.onclick = () => {
+      pushSel.delete(id); pushRenderChips(); pushRenderPool(); markDirty();
+    };
+    box.appendChild(s);
+  });
+}
+function pushAdd(){
+  const sel = document.getElementById('pushPool');
+  [...sel.selectedOptions].forEach(o => {
+    if (!o.value) return;
+    pushSel.set(Number(o.value), o.textContent.replace(/（[^）]*）$/, ''));
+  });
+  pushRenderChips(); pushRenderPool(); markDirty();
+}
+try{
+  JSON.parse({{ (settings.push_group_ids or '[]')|tojson }}).forEach(id => {
+    const g = PUSH_GROUPS.find(x => Number(x.id) === Number(id));
+    pushSel.set(Number(id), g ? g.display_name : ('#' + id));
+  });
+}catch(e){}
+pushRenderPool();
+pushRenderChips();
+document.getElementById('pushFilter').addEventListener('input', pushRenderPool);
+
+/* ---------- 未保存改动离开提醒 ---------- */
+let dirty = false;
+function markDirty(){
+  if (dirty) return;
+  dirty = true;
+  document.getElementById('smsg').textContent = '有未保存的改动';
+}
+const mainEl = document.querySelector('.main');
+if (mainEl) {
+  mainEl.addEventListener('input', markDirty);
+  mainEl.addEventListener('change', markDirty);
+}
+window.addEventListener('beforeunload', e => {
+  if (!dirty) return;
+  e.preventDefault();
+  e.returnValue = '设置尚未保存，确定离开当前页面？';
+  return e.returnValue;
+});
+document.querySelectorAll('.side a').forEach(a => a.addEventListener('click', e => {
+  if (!dirty) return;
+  if (!confirm('设置尚未保存，确定离开当前页面？')) { e.preventDefault(); return; }
+  dirty = false;
+}));
+
+async function checkVersion(refresh){
+  const el = document.getElementById('verMsg');
+  el.textContent = '检查中…';
+  try{
+    const d = await api('/api/version' + (refresh ? '?refresh=1' : ''));
+    if (d.error) el.textContent = d.error;
+    else if (!d.latest) el.textContent = '未配置版本清单地址，跳过检查';
+    else if (d.has_update) el.textContent = `发现新版本 v${d.latest}（当前 v${d.current}）${d.download ? ' · ' + d.download : ''}`;
+    else el.textContent = `已是最新版本 v${d.current}`;
+  }catch(e){ el.textContent = e.message; }
+}
+
+async function loadStatus(){
+  const el = document.getElementById('schedStatus');
+  try{
+    const st = await api('/api/schedule/status');
+    const s = st.settings || {};
+    const ch = Object.entries(st.channels || {}).filter(([,v])=>v).map(([k])=>k).join(' / ') || '未配置';
+    let txt = `定时：${s.sched_enabled === '1' ? '已启用' : '未启用'}；日报：${s.sched_daily_report === '1' ? '开' : '关'}；周报：${s.sched_week_enabled === '1' ? '开' : '关'}`;
+    txt += `；上次日报 ${s.sched_last_sync_date || '—'}，上次周报 ${s.sched_last_week_date || '—'}；推送渠道：${ch}`;
+    el.textContent = txt;
+  }catch(e){ el.textContent = e.message; }
+}
+
+async function runNow(period){
+  const msg = document.getElementById('schedMsg');
+  msg.textContent = '任务提交中…';
+  try{
+    const r = await api('/api/schedule/run', {method:'POST', body:{period, push:true}});
+    msg.textContent = '任务已提交：' + r.job_id;
+    pollJob(r.job_id, j=>{
+      const p = j.progress || {};
+      const step = p.step_total ? `第 ${p.step_index || 1}/${p.step_total} 步 ${p.step_label || ''}` : (p.phase || '');
+      const pos = p.group_total ? ` · 会话 ${p.group_index}/${p.group_total}` : '';
+      msg.textContent = `${step}${pos} ${p.group || ''} ${p.index ? p.index + '/' + p.total : ''}`.trim();
+    }, j=>{
+      const res = (j.progress || {}).result || {};
+      const created = (res.created || []).length;
+      const skipped = (res.skipped || []).length;
+      const push = res.push || {};
+      const sc = res.push_scope || {};
+      const held = sc.held ? `，仅入库 ${sc.held} 份` : '';
+      const pushText = Object.entries(push).map(([k,v])=>`${k}:${v.ok ? '成功' : '失败(' + (v.detail || '') + ')'}`).join('，') || '未推送';
+      msg.textContent = j.state === 'completed'
+        ? `完成：生成 ${created} 份，跳过 ${skipped} 份${held}；推送 ${pushText}`
+        : '失败：' + (j.message || '');
+      toast(msg.textContent);
+      loadStatus();
+    });
+  }catch(e){ msg.textContent = e.message; toast(e.message); }
+}
+loadStatus();
+if (document.getElementById('updateUrl').value.trim()) checkVersion(false);
+</script>
+{% endblock %}

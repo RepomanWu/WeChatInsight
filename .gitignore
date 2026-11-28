@@ -1,0 +1,14 @@
+# 虚拟环境
+.venv/
+__pycache__/
+*.py[cod]
+
+# 运行期数据（数据库、日志、隔离区、导出、备份索引）
+data/
+
+# 本机配置（含账号目录、路径等个人信息）
+config.json
+
+# 系统杂项
+Thumbs.db
+.DS_Store

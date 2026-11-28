@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}任务中心 · WeChatInsight{% endblock %}
+{% block content %}
+<div class="head"><div><h1>任务中心</h1><p>同步、备份、缓存清理都在后台线程执行，同一时间只允许一个变更任务</p></div>
+  <div class="row" style="gap:8px"><span class="small muted">共 {{ total }} 个任务</span><button class="btn" onclick="location.reload()">刷新</button></div>
+</div>
+
+<div class="sec">
+  {% if jobs %}
+  <table>
+    <thead><tr><th style="width:92px">任务</th><th style="width:88px">类型</th><th style="width:70px">状态</th><th style="width:230px">进度</th><th>信息</th><th style="width:128px">创建时间</th><th style="width:132px"></th></tr></thead>
+    <tbody>
+    {% for j in jobs %}
+      <tr>
+        <td class="small muted">{{ j.id }}</td>
+        <td class="small">{{ {'sync':'同步消息','sync_all':'同步消息','backup':'备份','cache_clean':'缓存清理','image_export':'图片导出','hard_delete':'彻底删除','report':'生成报告','schedule_run':'定时任务','image_key':'图片密钥'}.get(j.kind, j.kind) }}</td>
+        <td><span class="tag {{ 'ok' if j.state=='completed' else ('bad' if j.state=='failed' else 'warn') }}">{{ j.state }}</span></td>
+        <td class="small muted" title="{{ j.progress_text or '' }}" style="max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ j.progress_text or '—' }}</td>
+        <td class="small muted" style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{{ j.message or '' }}">{{ (j.message or '')[:160] or '—' }}</td>
+        <td class="small muted">{{ j.created_at | ts }}</td>
+        <td style="white-space:nowrap"><button class="btn small" data-nolock="1" onclick="jobDetail('{{ j.id }}')">详情</button>{% if j.state in ['queued','running'] %}<button class="btn small" data-nolock="1" onclick="cancel('{{ j.id }}')" style="margin-left:4px">取消</button>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if pages > 1 %}
+  <div class="row" style="justify-content:flex-end;margin-top:12px">
+    <button class="btn small" data-nolock="1" {{ 'disabled' if page <= 1 }} onclick="location.href='?page={{ page - 1 }}'">上一页</button>
+    <span class="small muted">第 {{ page }} / {{ pages }} 页</span>
+    <button class="btn small" data-nolock="1" {{ 'disabled' if page >= pages }} onclick="location.href='?page={{ page + 1 }}'">下一页</button>
+  </div>
+  {% endif %}
+  {% else %}<div class="empty">还没有任务</div>{% endif %}
+</div>
+
+<div class="modal-bg" id="jobModal">
+  <div class="modal" style="max-width:720px">
+    <div class="mh"><h3 id="jmTitle">任务详情</h3><span class="x" onclick="closeModal('jobModal')">×</span></div>
+    <div class="mb">
+      <div id="jmMeta" class="small muted" style="margin-bottom:12px"></div>
+      <div id="jmSteps"></div>
+      <div id="jmMsg" class="small muted" style="white-space:pre-wrap;margin-top:14px;max-height:160px;overflow:auto"></div>
+    </div>
+    <div class="mf"><button class="btn small" data-nolock="1" onclick="closeModal('jobModal')">关闭</button></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const KIND_LABEL = {sync:'同步消息', sync_all:'同步消息', backup:'备份', cache_clean:'缓存清理', image_export:'图片导出', hard_delete:'彻底删除', report:'生成报告', schedule_run:'定时任务', image_key:'图片密钥'};
+const STEP_ICON = {done:'✓', running:'●', failed:'!', skipped:'–', pending:'○'};
+function fmtTs(v){
+  if (!v) return '—';
+  const n = Number(v);
+  if (!n) return String(v);
+  return new Date(n > 1e12 ? n : n * 1000).toLocaleString();
+}
+async function jobDetail(id){
+  try{
+    const j = await api('/api/jobs/' + id);
+    const p = j.progress || {};
+    document.getElementById('jmTitle').textContent = (KIND_LABEL[j.kind] || j.kind) + ' · ' + id;
+    let meta = '状态 ' + j.state + ' · 创建 ' + fmtTs(j.created_at);
+    if (j.started_at) meta += ' · 耗时 ' + (j.ended_at ? Math.max(0, Math.round(j.ended_at - j.started_at)) + ' 秒' : '进行中');
+    document.getElementById('jmMeta').textContent = meta;
+    const box = document.getElementById('jmSteps');
+    const steps = Array.isArray(p.steps) ? p.steps : [];
+    if (!steps.length){
+      box.innerHTML = '<div class="small muted">该任务没有步骤记录</div>';
+    } else {
+      box.innerHTML = steps.map((s, i) => {
+        const st = s.state || 'pending';
+        const sec = s.seconds ? s.seconds + 's' : '';
+        const detail = s.detail ? `<div class="jdetail">${esc(s.detail)}</div>` : '';
+        return `<div class="jstep ${st}"><span class="dot">${STEP_ICON[st] || '○'}</span><div><div class="jname">${i + 1}. ${esc(s.label || '')}</div>${detail}</div><span class="jsec">${sec}</span></div>`;
+      }).join('');
+    }
+    document.getElementById('jmMsg').textContent = j.message || '';
+    openModal('jobModal');
+  }catch(e){ toast(e.message); }
+}
+async function cancel(id){
+  try{ await api('/api/jobs/'+id+'/cancel', {method:'POST', body:{}}); toast('已请求取消'); setTimeout(()=>location.reload(),800); }
+  catch(e){ toast(e.message); }
+}
+setTimeout(()=>{ if(document.querySelector('.tag.warn')) location.reload(); }, 5000);
+</script>
+{% endblock %}

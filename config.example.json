@@ -1,0 +1,11 @@
+{
+  "wechat_tool_dir": "D:\\Tools\\wechat-decrypt",
+  "wechat_data_root": "D:\\Program Files\\Tencent\\xwechat_files",
+  "account": "wxid_xxxxxxxx",
+  "backup_root": "D:\\WeChatBackup",
+  "cloud_sync_dir": "",
+  "report_root": "D:\\WeChatInsight\\reports",
+  "quarantine_retention_days": 7,
+  "host": "127.0.0.1",
+  "port": 8760
+}

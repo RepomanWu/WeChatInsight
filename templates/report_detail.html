@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block title %}{{ report.title }} · WeChatInsight{% endblock %}
+{% block breadcrumb %}<div class="breadcrumb"><a href="/reports">报告库</a><span class="sep">›</span><span>{{ report.title }}</span></div>{% endblock %}
 {% block content %}
 <div class="head">
-  <div><h1>{{ report.title }}</h1><p class="small muted">{{ report.group_name }} · {{ report.period_start }} ~ {{ report.period_end }}</p></div>
+  <div><h1>{{ report.title }}</h1><p class="small muted">{% if report.group_id %}<a href="/chats/{{ report.group_id }}">{{ report.group_name }}</a>{% else %}{{ report.group_name }}{% endif %} · {{ report.period_start }} ~ {{ report.period_end }}</p></div>
   <div class="row">
     <a class="btn" href="/reports">返回列表</a>
     <a class="btn" href="/reports/{{ report.id }}/download">下载 ZIP</a>
@@ -20,8 +21,16 @@
 </div>
 
 {% if report.exists %}
-<iframe class="iframes" src="/reports/{{ report.id }}/view"></iframe>
+<iframe class="iframes" src="/reports/{{ report.id }}/view" style="height:calc(100vh - 200px)" onload="this.style.height=(window.innerHeight-180)+'px'"></iframe>
 {% else %}
-<div class="sec"><div class="empty">报告文件已丢失，可尝试从目录重建索引或重新生成</div></div>
+<div class="sec"><div class="empty-state"><div class="es-icon">📂</div><div class="es-text">报告文件已丢失</div><div class="es-action">可尝试从目录重建索引或重新生成</div></div></div>
 {% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+window.addEventListener('resize', function(){
+  const f = document.querySelector('iframe.iframes');
+  if (f) f.style.height = (window.innerHeight - 180) + 'px';
+});
+</script>
 {% endblock %}

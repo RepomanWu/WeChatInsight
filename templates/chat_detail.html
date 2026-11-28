@@ -1,5 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{{ group.display_name }} · WeChatInsight{% endblock %}
+{% block breadcrumb %}
+<div class="breadcrumb"><a href="/chats">会话与查询</a><span class="sep">›</span><span>{{ group.display_name }}</span></div>
+{% endblock %}
 {% block content %}
 <div class="head">
   <div><h1>{{ group.display_name }}</h1><p class="small muted">{{ group.username }} · 已入库 {{ "{:,}".format(group.n or 0) }} 条</p></div>
@@ -16,10 +19,14 @@
 </div>
 
 <div class="sec">
-  <h3>筛选</h3>
-  <div class="row">
-    <div style="width:140px"><label>开始</label><input type="date" id="start"></div>
-    <div style="width:140px"><label>结束</label><input type="date" id="end"></div>
+  <div class="row" style="justify-content:space-between;align-items:center">
+    <h3 style="margin:0">筛选</h3>
+    <div id="timeSeg"></div>
+  </div>
+  <div class="filter-panel" id="filterPanel">
+    <button class="fp-toggle" onclick="const p=document.getElementById('filterPanel');p.classList.toggle('collapsed')">筛选</button>
+    <div class="fp-body">
+      <div class="row">
     <div style="width:170px"><label>主题</label>
       <select id="topic">
         <option value="">全部</option>
@@ -51,12 +58,9 @@
       </select>
     </div>
     <div style="flex:1;min-width:150px"><label>关键词</label><input type="text" id="q" placeholder="如：FFmpeg"></div>
-    <button class="btn pri" onclick="load(0)">查询</button>
-    <button class="btn" onclick="quickRange('day')">今天</button>
-    <button class="btn" onclick="quickRange('week')">本周</button>
-    <button class="btn" onclick="quickRange('month')">本月</button>
-    <button class="btn" onclick="quickRange('year')">今年</button>
-    <button class="btn" onclick="quickRange('all')">全部</button>
+    <button class="btn pri" data-nolock="1" onclick="load(0)">查询</button>
+      </div>
+    </div>
   </div>
   <div class="small muted" id="summary" style="margin-top:8px"></div>
 </div>
@@ -74,10 +78,10 @@
   </div>
   <div class="row" style="margin-top:10px" id="focusList">
     {% for f in focus %}
-    <span class="tag" style="padding:5px 9px">
+    <span class="tag" style="padding:5px 9px" data-id="{{ f.id }}">
       ★ {{ f.sender_name }}{% if f.note %} · {{ f.note }}{% endif %}
       <a href="javascript:;" onclick="onlySender('{{ f.sender_name }}')">看TA的发言</a>
-      <a href="javascript:;" onclick="delFocus({{ f.id }})">移除</a>
+      <a href="javascript:;" onclick="delFocus({{ f.id }}, this)">移除</a>
     </span>
     {% else %}<span class="small muted">还没有关注人。添加后可单独检索其发言与话题，并点“上下文”查看前后聊天。</span>{% endfor %}
   </div>
@@ -91,11 +95,11 @@
       <button class="btn" onclick="exportData('csv')">导出 CSV</button>
     </div>
   </div>
-  <div id="list"><div class="empty">选择条件后点击查询</div></div>
+  <div id="list"><div class="empty-state"><div class="es-icon"></div><div class="es-text">选择条件后点击查询</div></div></div>
   <div class="row" style="justify-content:center;margin-top:12px">
-    <button class="btn" id="prev" onclick="page(-1)" disabled>上一页</button>
+    <button class="btn" id="prev" data-nolock="1" onclick="page(-1)" disabled>上一页</button>
     <span class="small muted" id="pager"></span>
-    <button class="btn" id="next" onclick="page(1)" disabled>下一页</button>
+    <button class="btn" id="next" data-nolock="1" onclick="page(1)" disabled>下一页</button>
   </div>
 </div>
 
@@ -129,36 +133,16 @@
 <script>
 const GID = {{ group.id }};
 let offset = 0, lastTotal = 0, pageSize = 100;
-function pad(n){ return String(n).padStart(2,'0'); }
-function setDates(days){
-  const end = new Date(); const start = new Date(); start.setDate(end.getDate() - days + 1);
-  document.getElementById('end').value = end.getFullYear()+'-'+pad(end.getMonth()+1)+'-'+pad(end.getDate());
-  document.getElementById('start').value = start.getFullYear()+'-'+pad(start.getMonth()+1)+'-'+pad(start.getDate());
-}
-function quick(days){ setDates(days); load(0); }
-function fmtDate(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
-function quickRange(kind){
-  const now = new Date();
-  let start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const end = new Date(start);
-  if (kind === 'week') {           // 周一为一周起点
-    const dow = (now.getDay() + 6) % 7;
-    start.setDate(start.getDate() - dow);
-  } else if (kind === 'month') {   // 本月1号
-    start = new Date(now.getFullYear(), now.getMonth(), 1);
-  } else if (kind === 'year') {    // 今年1月1号
-    start = new Date(now.getFullYear(), 0, 1);
-  } else if (kind === 'all') {     // 全部：从 2011 年起
-    start = new Date(2011, 0, 1);
-  }
-  document.getElementById('start').value = fmtDate(start);
-  document.getElementById('end').value = fmtDate(end);
-  load(0);
-}
+let timeSeg = initTimeSeg('timeSeg', {
+  onChange: r => { load(0); },
+  defaultRange: '7d',
+  storageKey: 'wi_chat_range'
+});
 function params(){
   const p = new URLSearchParams();
-  p.set('start', document.getElementById('start').value);
-  p.set('end', document.getElementById('end').value);
+  const r = timeSeg.getRange();
+  if (r.start) { const d = new Date(r.start * 1000); p.set('start', d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')); }
+  if (r.end) { const d = new Date(r.end * 1000); p.set('end', d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')); }
   const t = document.getElementById('topic').value; if (t) p.set('topic_id', t);
   const ty = document.getElementById('type').value; if (ty) p.set('type', ty);
   const sd = document.getElementById('sender').value; if (sd) p.set('sender', sd);
@@ -176,34 +160,46 @@ async function addFocus(){
   const name = document.getElementById('focusName').value;
   if (!name) return toast('请选择成员');
   try {
-    await api('/api/focus', {method:'POST', body:{group_id: GID, sender_name: name, note: document.getElementById('focusNote').value}});
-    toast('已添加关注'); setTimeout(() => location.reload(), 400);
+    const r = await api('/api/focus', {method:'POST', body:{group_id: GID, sender_name: name, note: document.getElementById('focusNote').value}});
+    toast('已添加关注');
+    const note = document.getElementById('focusNote').value;
+    const chip = document.createElement('span');
+    chip.className = 'tag';
+    chip.style.cssText = 'padding:5px 9px';
+    chip.dataset.id = r.id;
+    chip.innerHTML = ` ★ ${esc(name)}${note ? ' · ' + esc(note) : ''} <a href="javascript:;" onclick="onlySender('${esc(name)}')">看TA的发言</a> <a href="javascript:;" onclick="delFocus(${r.id}, this)">移除</a>`;
+    document.getElementById('focusList').appendChild(chip);
+    document.getElementById('focusNote').value = '';
   } catch(e){ toast(e.message); }
 }
-async function delFocus(id){
-  try { await api('/api/focus/' + id, {method:'DELETE'}); toast('已移除'); setTimeout(() => location.reload(), 400); }
-  catch(e){ toast(e.message); }
+async function delFocus(id, el){
+  try {
+    await api('/api/focus/' + id, {method:'DELETE'});
+    toast('已移除');
+    const chip = el.closest('.tag');
+    if (chip) chip.remove();
+  } catch(e){ toast(e.message); }
 }
 async function load(off){
   offset = off;
   const p = params(); p.set('limit', pageSize); p.set('offset', off);
   const box = document.getElementById('list');
-  box.innerHTML = '<div class="empty">加载中…</div>';
+  box.innerHTML = '<div class="empty-state"><div class="es-icon"></div><div class="es-text">加载中…</div></div>';
   try {
     const r = await api('/api/groups/' + GID + '/messages?' + p.toString());
     lastTotal = r.total;
     document.getElementById('summary').textContent = '命中 ' + r.total + ' 条';
-    if (!r.items.length) { box.innerHTML = '<div class="empty">没有命中消息</div>'; pager(); return; }
-    box.innerHTML = `<table><thead><tr><th style="width:130px">时间</th><th style="width:110px">发送者</th><th style="width:70px">类型</th><th>内容</th><th style="width:96px"></th></tr></thead><tbody>` +
+    if (!r.items.length) { box.innerHTML = '<div class="empty-state"><div class="es-icon"></div><div class="es-text">没有命中消息</div></div>'; pager(); return; }
+    box.innerHTML = `<div class="datascroll"><table><thead><tr><th style="width:130px">时间</th><th style="width:110px">发送者</th><th style="width:70px">类型</th><th>内容</th><th style="width:96px"></th></tr></thead><tbody>` +
       r.items.map(m => `<tr>
         <td class="small muted num">${esc(m.time)}</td>
         <td class="small">${esc(m.sender_name || '')}</td>
         <td><span class="tag">${esc(typeLabel(m.type))}</span></td>
         <td class="msg-body">${esc(m.body || '')}</td>
         <td><button class="btn ghost" onclick="showContext('${esc(m.shard)}', ${m.local_id})">上下文</button></td>
-      </tr>`).join('') + '</tbody></table>';
+      </tr>`).join('') + '</tbody></table></div>';
     pager();
-  } catch(e){ box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+  } catch(e){ box.innerHTML = '<div class="empty-state"><div class="es-icon"></div><div class="es-text">' + esc(e.message) + '</div></div>'; }
 }
 function typeLabel(t){ return ({'1':'文本','3':'图片','43':'视频','49':'分享','34':'语音','47':'表情','10000':'系统','10002':'系统'})[t] || t || '其他'; }
 function pager(){
@@ -219,29 +215,30 @@ function exportData(fmt){
 async function showContext(shard, localId){
   try {
     const r = await api(`/api/messages/context?group_id=${GID}&shard=${encodeURIComponent(shard)}&local_id=${localId}&before=20&after=20`);
-    const render = m => `<div style="padding:8px 0;border-bottom:1px solid #eef2f6"><div class="small muted">${esc(m.time)} · ${esc(m.sender_name||'')}</div><div class="msg-body">${esc(m.body||'')}</div></div>`;
-    const target = r.target ? `<div style="background:#fff8e1;border-left:3px solid #d9a400;padding:10px 12px;margin:8px 0">${render(r.target)}</div>` : '';
+    const render = m => `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="small muted">${esc(m.time)} · ${esc(m.sender_name||'')}</div><div class="msg-body">${esc(m.body||'')}</div></div>`;
+    const target = r.target ? `<div style="background:var(--warn-soft);border-left:3px solid var(--warn);padding:10px 12px;margin:8px 0">${render(r.target)}</div>` : '';
     document.getElementById('contextBody').innerHTML = r.before.map(render).join('') + target + r.after.map(render).join('');
     openModal('contextModal');
   } catch(e){ toast(e.message); }
 }
 async function generateReport(){
   const p = params();
+  const r = timeSeg.getRange();
   const body = {
     group_id: GID,
-    start_ts: Math.floor(new Date(p.get('start') + 'T00:00:00').getTime()/1000),
-    end_ts: Math.floor(new Date(p.get('end') + 'T00:00:00').getTime()/1000) + 86400,
+    start_ts: r.start,
+    end_ts: r.end,
     period_type: document.getElementById('period').value,
     use_llm: document.getElementById('useLlm').checked,
     topic_ids: document.getElementById('reportTopic').value ? [Number(document.getElementById('reportTopic').value)] : null
   };
   const btn = document.getElementById('genBtn'); btn.disabled = true; btn.textContent = '生成中…';
   try {
-    const r = await api('/api/reports/generate', {method:'POST', body});
+    const r2 = await api('/api/reports/generate', {method:'POST', body});
     toast('报告已生成');
-    location.href = '/reports/' + r.id;
+    location.href = '/reports/' + r2.id;
   } catch(e){ toast(e.message); btn.disabled = false; btn.textContent = '生成'; }
 }
-setDates(7); load(0);
+load(0);
 </script>
 {% endblock %}

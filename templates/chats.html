@@ -6,22 +6,16 @@
 </div>
 
 <div class="stephint">
-  <span class="hi">1</span><b>从本机微信选择</b>并点「加入」
-  <span class="arrow">→</span>
-  <span class="hi">2</span>自动<b>同步消息</b>（进度见下方）
-  <span class="arrow">→</span>
-  <span class="hi">3</span>点「打开」<b>浏览 / 搜索</b>
-  <span class="arrow">→</span>
-  <span class="hi">4</span>在会话页<b>生成总结</b>
+  从下方选择会话加入，或在上方管理已纳管会话
 </div>
 
 <div class="sec">
   <div class="row" style="align-items:center;flex-wrap:wrap;gap:16px">
     <strong style="font-size:13px">显示类型：</strong>
-    <label><input type="checkbox" class="tf" value="group" checked onchange="saveTypes()"> 群聊 <span class="cnt" data-t="group">0</span></label>
-    <label><input type="checkbox" class="tf" value="private" checked onchange="saveTypes()"> 私聊 <span class="cnt" data-t="private">0</span></label>
-    <label><input type="checkbox" class="tf" value="service" checked onchange="saveTypes()"> 客服 <span class="cnt" data-t="service">0</span></label>
-    <label><input type="checkbox" class="tf" value="official" checked onchange="saveTypes()"> 公众号 <span class="cnt" data-t="official">0</span></label>
+    <label><input type="checkbox" class="tf" value="group" checked onchange="saveTypes()"> 群聊 <span class="tag cnt" data-t="group">0</span></label>
+    <label><input type="checkbox" class="tf" value="private" checked onchange="saveTypes()"> 私聊 <span class="tag cnt" data-t="private">0</span></label>
+    <label><input type="checkbox" class="tf" value="service" checked onchange="saveTypes()"> 客服 <span class="tag cnt" data-t="service">0</span></label>
+    <label><input type="checkbox" class="tf" value="official" checked onchange="saveTypes()"> 公众号 <span class="tag cnt" data-t="official">0</span></label>
   </div>
 </div>
 
@@ -41,7 +35,7 @@
   </div>
   <div class="datascroll" style="max-height:none">
     <table>
-      <thead><tr><th>名称</th><th>类型</th><th>wxid</th><th class="num">消息</th><th>最后消息</th><th>最后同步</th><th style="width:220px">操作</th></tr></thead>
+      <thead><tr><th>名称</th><th>类型</th><th>wxid</th><th class="num">消息</th><th>最后消息</th><th>最后同步</th><th style="width:140px">操作</th></tr></thead>
       <tbody id="mgrBody"></tbody>
     </table>
   </div>
@@ -50,7 +44,7 @@
     <span class="small muted" id="mgrPager"></span>
     <button class="btn" id="mgrNext" data-nolock="1" onclick="mgrPage(1)">下一页</button>
   </div>
-  {% if not groups %}<div class="empty" id="mgrEmpty">还没有纳管会话，从下方选择一个加入</div>{% endif %}
+  {% if not groups %}<div class="empty-state" id="mgrEmpty"><div class="es-icon"></div><div class="es-text">还没有纳管会话</div><a class="btn pri es-action" href="#availBody" onclick="document.getElementById('filter').focus()">从下方选择加入</a></div>{% endif %}
   <div class="progress" id="syncProg" style="display:none"><div></div></div>
   <div class="small muted" id="syncMsg" style="margin-top:6px"></div>
 </div>
@@ -310,7 +304,7 @@ function mgrRow(g){
     <td class="num">${(g.n || 0).toLocaleString()}</td>
     <td class="small muted">${esc(g.last_ts_text || '—')}</td>
     <td class="small muted">${esc(g.last_sync_text || '未同步')}</td>
-    <td><a class="btn" href="/chats/${g.id}">打开</a><button class="btn" onclick="syncGroup(${g.id}, this)">同步新消息</button></td>
+    <td><a class="btn small" href="/chats/${g.id}" title="打开会话">打开</a><button class="btn small" title="同步新消息" onclick="syncGroup(${g.id}, this)">同步</button></td>
   </tr>`;
 }
 
@@ -371,7 +365,7 @@ function trackJob(jobId, label){
     if (j.state === 'completed') {
       const extra = res.groups ? `（${res.groups} 个会话，入库 ${res.inserted || 0} 条）` : '';
       toast('同步完成' + extra);
-      setTimeout(()=>location.reload(), 900);
+      setTimeout(() => { sessionStorage.setItem('wci_scroll', String(window.scrollY)); location.reload(); }, 900);
     }
     else toast('同步失败：' + (j.message || ''), 6000);
   });
@@ -379,6 +373,8 @@ function trackJob(jobId, label){
 
 // 刷新/重进页面后，若上个同步任务还在跑，自动接着显示进度
 window.addEventListener('DOMContentLoaded', () => {
+  const s = sessionStorage.getItem('wci_scroll');
+  if (s) { window.scrollTo(0, parseInt(s, 10)); sessionStorage.removeItem('wci_scroll'); }
   let j = null;
   try { j = JSON.parse(sessionStorage.getItem('wci_job') || 'null'); } catch(e){}
   if (j && j.id) trackJob(j.id, j.label || '同步');

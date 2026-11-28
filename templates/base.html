@@ -57,9 +57,22 @@
       <a id="updateLink" href="#" target="_blank" rel="noopener" hidden>前往下载</a>
       <button type="button" data-nolock="1" onclick="document.getElementById('updateBar').hidden=true">知道了</button>
     </div>
+    {% block breadcrumb %}{% endblock %}
     {% block content %}{% endblock %}
   </main>
 </div>
+
+<!-- Ctrl+K 命令面板 -->
+<div class="modal-bg" id="cmdPalette" onclick="if(event.target===this)document.getElementById('cmdPalette').classList.remove('show')">
+  <div class="modal" style="max-width:560px">
+    <div class="mh"><h3>快速跳转</h3><span class="x" onclick="document.getElementById('cmdPalette').classList.remove('show')">×</span></div>
+    <div class="mb" style="padding:14px 20px">
+      <input type="text" id="cmdInput" placeholder="搜索会话、报告，或输入页面名…" autocomplete="off" style="width:100%;font-size:14px;padding:10px 12px">
+      <div id="cmdResults" style="margin-top:10px;max-height:360px;overflow:auto"></div>
+    </div>
+  </div>
+</div>
+
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 <script>
 /* 版本检查：仅在配置了「版本清单地址」时生效，有新版本则顶部提示 */

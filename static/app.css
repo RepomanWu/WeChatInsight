@@ -383,3 +383,156 @@ button.is-locked{opacity:.6!important;cursor:progress!important;pointer-events:n
 .type-badge.private{background:#e3f5ee;color:#0f8a63}
 .type-badge.service{background:#fbf1df;color:#a9701c}
 .type-badge.official{background:#f1ecfb;color:#7c5cd6}
+
+/* ============ 统一空状态（.empty-state） ============ */
+.empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:48px 20px}
+.empty-state .es-icon{
+  width:56px;height:56px;border-radius:18px;display:flex;align-items:center;justify-content:center;
+  font-size:24px;color:var(--pri);margin-bottom:16px;
+  background:linear-gradient(135deg,var(--pri-soft),#f0f3ff);
+  box-shadow:inset 0 0 0 1px #e2e9ff, 0 8px 20px -10px rgba(59,92,240,.4);
+}
+.empty-state .es-text{font-size:14px;color:var(--muted);max-width:360px;line-height:1.6}
+.empty-state .es-text b{color:var(--ink);font-weight:700}
+.empty-state .es-action{margin-top:18px}
+
+/* ============ 面包屑导航（.breadcrumb） ============ */
+.breadcrumb{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);margin-bottom:14px;flex-wrap:wrap}
+.breadcrumb a{color:var(--muted)}
+.breadcrumb a:hover{color:var(--pri);text-decoration:none}
+.breadcrumb .sep{color:#c2cde0;font-size:11px;user-select:none}
+.breadcrumb .crumb:last-child{color:var(--ink);font-weight:700}
+
+/* ============ 命令面板（#cmdPalette，Ctrl+K） ============ */
+#cmdPalette{position:fixed;inset:0;z-index:90;display:none;align-items:flex-start;justify-content:center;
+  padding-top:12vh;background:rgba(10,17,28,.5);backdrop-filter:blur(3px)}
+#cmdPalette.show{display:flex;animation:fade-in .16s ease}
+.cmd-box{width:100%;max-width:600px;background:var(--panel);border-radius:16px;overflow:hidden;
+  box-shadow:0 40px 80px -30px rgba(10,20,60,.6);animation:pop .22s cubic-bezier(.34,1.4,.64,1)}
+.cmd-input-wrap{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.cmd-input-wrap .cmd-ico{color:var(--muted);flex:none;display:flex}
+.cmd-input{flex:1;border:none;outline:none;font-size:15px;font-family:inherit;color:var(--ink);background:transparent}
+.cmd-input::placeholder{color:var(--muted)}
+.cmd-esc{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:2px 7px;flex:none}
+.cmd-results{max-height:52vh;overflow:auto;padding:6px}
+.cmd-group{padding:8px 12px 4px;font-size:10.5px;letter-spacing:.1em;color:#8a97ab;font-weight:800;text-transform:uppercase}
+.cmd-item{display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:10px;cursor:pointer}
+.cmd-item .ci-ico{width:30px;height:30px;border-radius:9px;flex:none;display:flex;align-items:center;justify-content:center;
+  color:var(--pri);background:var(--pri-soft)}
+.cmd-item .ci-txt{flex:1;min-width:0}
+.cmd-item .ci-title{font-size:13.5px;font-weight:600;color:var(--ink)}
+.cmd-item .ci-sub{font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmd-item .ci-key{font-size:11px;color:var(--muted);font-family:ui-monospace,Consolas,monospace;flex:none}
+.cmd-item:hover{background:#f6f8fd}
+.cmd-item.act{background:var(--pri-soft)}
+.cmd-item.act .ci-title{color:var(--pri)}
+.cmd-empty{padding:24px 12px;text-align:center;color:var(--muted);font-size:13px}
+
+/* ============ 移动端抽屉式侧栏（覆盖 860px 横向滚动） ============ */
+.side-toggle{
+  display:none;position:fixed;top:10px;left:10px;z-index:55;width:40px;height:40px;border-radius:11px;
+  border:1px solid var(--line);background:var(--panel);color:var(--ink);align-items:center;justify-content:center;
+  cursor:pointer;box-shadow:var(--shadow-sm)
+}
+.side-toggle:hover{background:#f6f8fd}
+.side-toggle svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2.2}
+.side-backdrop{position:fixed;inset:0;background:rgba(10,17,28,.5);backdrop-filter:blur(2px);z-index:44;display:none}
+.side-backdrop.show{display:block;animation:fade-in .18s ease}
+@media(max-width:860px){
+  .side-toggle{display:flex}
+  .side{
+    position:fixed;top:0;left:0;bottom:0;width:248px;height:100vh;z-index:46;
+    flex-direction:column;align-items:stretch;gap:5px;padding:20px 14px;
+    transform:translateX(-100%);transition:transform .28s cubic-bezier(.22,1,.36,1);overflow:auto;
+  }
+  .side.open{transform:translateX(0);box-shadow:0 0 60px -10px rgba(0,0,0,.5)}
+  .side .brand,.side .sub,.side .side-foot{display:flex}
+  .side nav{flex-direction:column;gap:5px}
+  .side a{white-space:normal;padding:10px 12px}
+  .side a .ico{display:block}
+  .side a:hover{transform:translateX(3px) scale(1.035)}
+  .nav-indicator{display:block}
+  .main{padding:60px 14px 60px}
+}
+
+/* ============ 可折叠筛选面板（.filter-panel） ============ */
+.filter-panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);margin-bottom:16px;box-shadow:var(--shadow-sm);overflow:hidden}
+.filter-panel .fp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px}
+.filter-panel .fp-head .fp-title{font-size:13px;font-weight:700;color:var(--ink);display:flex;align-items:center;gap:7px}
+.filter-panel .fp-head .fp-title::before{content:'';width:4px;height:14px;border-radius:3px;background:linear-gradient(var(--pri),var(--pri-2))}
+.filter-panel .fp-toggle{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:8px;padding:5px 11px;
+  font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:5px;transition:all .15s}
+.filter-panel .fp-toggle:hover{color:var(--pri);border-color:#d7def5;background:#f6f8fd}
+.filter-panel .fp-toggle .chev{transition:transform .24s;font-size:11px}
+.filter-panel.collapsed .fp-toggle .chev{transform:rotate(-90deg)}
+.filter-panel .fp-body{padding:4px 16px 16px;display:flex;flex-direction:column;gap:12px;
+  max-height:600px;overflow:hidden;transition:max-height .3s ease,padding .3s ease,opacity .24s ease;opacity:1}
+.filter-panel.collapsed .fp-body{max-height:0;padding-top:0;padding-bottom:0;opacity:0}
+
+/* ============ 标签页导航（.tab-nav） ============ */
+.tab-nav{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:18px;overflow:auto}
+.tab-nav button{
+  border:none;background:transparent;padding:10px 16px;font-size:13.5px;font-weight:600;color:var(--muted);
+  cursor:pointer;font-family:inherit;position:relative;white-space:nowrap;transition:color .16s;
+}
+.tab-nav button:hover{color:var(--ink)}
+.tab-nav button.on{color:var(--pri)}
+.tab-nav button.on::after{content:'';position:absolute;left:14px;right:14px;bottom:-1px;height:2.5px;border-radius:3px;
+  background:linear-gradient(90deg,var(--pri),var(--pri-2))}
+
+/* ============ 设置页底部固定保存栏（.sticky-save） ============ */
+.sticky-save{position:fixed;left:0;right:0;bottom:0;z-index:35;display:flex;align-items:center;justify-content:flex-end;gap:12px;
+  padding:12px 32px;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);
+  border-top:1px solid var(--line);box-shadow:0 -8px 24px -12px rgba(15,23,42,.18);
+  transform:translateY(100%);transition:transform .26s cubic-bezier(.22,1,.36,1)}
+.sticky-save.show{transform:translateY(0)}
+.sticky-save .ss-dirty{font-size:12px;color:var(--warn);display:flex;align-items:center;gap:6px;margin-right:auto}
+.sticky-save .ss-dirty::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--warn)}
+
+/* ============ 任务状态标签扩展 ============ */
+.tag.queued{background:#eef2f7;color:#64748b}
+.tag.running{background:#e8f0ff;color:var(--pri)}
+.tag.running::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--pri);
+  margin-right:5px;vertical-align:middle;animation:tagpulse 1.3s ease-in-out infinite}
+@keyframes tagpulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.7)}}
+
+/* ============ 移动端卡片视图（.card-row） ============ */
+.card-row{display:none}
+@media(max-width:640px){
+  .card-row{display:flex;flex-direction:column;gap:8px;background:var(--panel);border:1px solid var(--line);
+    border-radius:var(--radius);padding:14px;box-shadow:var(--shadow-sm);margin-bottom:10px}
+  .card-row .cr-line{display:flex;gap:8px;font-size:12.5px;line-height:1.5}
+  .card-row .cr-lbl{color:var(--muted);flex:none;width:74px;font-weight:600}
+  .card-row .cr-val{color:var(--ink);flex:1;min-width:0;word-break:break-word}
+}
+
+/* ============ 返回顶部（.back-top） ============ */
+.back-top{position:fixed;right:22px;bottom:22px;z-index:40;width:42px;height:42px;border-radius:50%;
+  border:1px solid var(--line);background:var(--panel);color:var(--pri);display:flex;align-items:center;justify-content:center;
+  cursor:pointer;box-shadow:var(--shadow);opacity:0;transform:translateY(12px) scale(.85);pointer-events:none;
+  transition:opacity .22s,transform .22s cubic-bezier(.34,1.4,.64,1)}
+.back-top.show{opacity:1;transform:none;pointer-events:auto}
+.back-top:hover{background:var(--pri-soft);border-color:#d7def5;transform:translateY(-2px)}
+.back-top svg{width:20px;height:20px;stroke:currentColor;stroke-width:2.2;fill:none}
+
+/* ============ 关键词/标签 chip（.chip） ============ */
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 10px;
+  border-radius:999px;background:var(--pri-soft);color:var(--pri);border:1px solid #dfe6ff;margin:0 4px 4px 0;
+  transition:background .15s,color .15s}
+.chip:hover{background:#dfe6ff}
+.chip.muted{background:#eef2f7;color:#42505f;border-color:#e4e9f2}
+.chip.removable{padding-right:5px}
+.chip .chip-x{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;
+  background:rgba(59,92,240,.18);color:var(--pri);font-size:13px;line-height:1;cursor:pointer;border:none;font-family:inherit}
+.chip .chip-x:hover{background:var(--pri);color:#fff}
+
+/* ============ 内联复制按钮（.copy-btn） ============ */
+.copy-btn{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:#fff;color:var(--muted);
+  border-radius:7px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit;
+  vertical-align:middle;transition:all .15s}
+.copy-btn:hover{color:var(--pri);border-color:#d7def5;background:#f6f8fd}
+.copy-btn.ok{color:var(--ok);border-color:#bfe8d3;background:var(--ok-soft)}
+.copy-btn svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2}
+
+/* ============ 文本截断工具类（.truncate） ============ */
+.truncate{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

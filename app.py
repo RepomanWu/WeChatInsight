@@ -816,6 +816,43 @@ def api_job_cancel(job_id):
     return jsonify({"ok": True})
 
 
+@app.get("/api/jobs")
+def api_jobs_list():
+    """任务列表 API（带筛选）：供 jobs 页 AJAX 局部刷新用。"""
+    kind = request.args.get("kind") or None
+    state = request.args.get("state") or None
+    per_page = int(request.args.get("per_page", 20))
+    page = max(1, int(request.args.get("page", 1)))
+    where, args = [], []
+    if kind:
+        where.append("kind=?"); args.append(kind)
+    if state:
+        where.append("state=?"); args.append(state)
+    clause = ("WHERE " + " AND ".join(where)) if where else ""
+    total = appdb.query_one(f"SELECT COUNT(*) AS n FROM jobs {clause}", args)["n"]
+    pages = max(1, (total + per_page - 1) // per_page)
+    page = min(page, pages)
+    rows = appdb.query(
+        f"SELECT * FROM jobs {clause} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+        args + [per_page, (page - 1) * per_page])
+    for j in rows:
+        j["progress_text"] = _job_progress_text(j.get("progress_json"))
+    return jsonify({"jobs": rows, "total": total, "page": page, "pages": pages})
+
+
+@app.post("/api/notify/test")
+def api_notify_test():
+    """测试推送渠道配置是否正确。"""
+    data = request.get_json(force=True)
+    channel = data.get("channel")
+    from services import notify
+    try:
+        result = notify.test_channel(channel, data.get("settings") or {})
+        return jsonify(result)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)[:200]}), 400
+
+
 @app.get("/api/settings")
 def api_settings():
     return jsonify({"settings": appdb.all_settings(), "config": paths.CFG})

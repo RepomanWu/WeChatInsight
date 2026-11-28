@@ -18,56 +18,74 @@
 
 {% if group_id %}
 <div class="sec">
-  <h3>新增主题</h3>
+  <h3 id="formTitle">新增主题</h3>
   <div class="row">
+    <input id="tId" type="hidden">
     <div style="width:200px"><label>名称</label><input id="tName" type="text" placeholder="如：AI 工具"></div>
     <div style="flex:1;min-width:260px"><label>关键词（英文逗号分隔）</label><input id="tKeys" type="text" placeholder="AI, GPT, Claude, 智能体"></div>
-    <button class="btn pri" onclick="saveTopic()">添加</button>
+    <button class="btn pri" id="saveBtn" onclick="saveTopic()">添加</button>
   </div>
 </div>
 
 <div class="sec">
   <h3>已有主题</h3>
   {% if topics %}
+  <div class="datascroll">
   <table>
-    <thead><tr><th style="width:180px">名称</th><th>关键词</th><th style="width:100px">操作</th></tr></thead>
+    <thead><tr><th style="width:180px">名称</th><th>关键词</th><th style="width:140px">操作</th></tr></thead>
     <tbody>
     {% for t in topics %}
-      <tr><td><strong>{{ t.name }}</strong></td><td><span class="small">{{ t.keywords }}</span></td>
-      <td><button class="btn" onclick="delTopic({{ t.id }})">删除</button></td></tr>
+      <tr><td><strong>{{ t.name }}</strong></td><td>{% for kw in t.keywords.split(', ') %}<span class="chip">{{ kw }}</span>{% endfor %}</td>
+      <td><button class="btn" onclick="editTopic({{ t.id }}, {{ t.name|tojson }}, {{ t.keywords|tojson }})">编辑</button> <button class="btn danger" onclick="delTopic({{ t.id }})">删除</button></td></tr>
     {% endfor %}
     </tbody>
   </table>
-  {% else %}<div class="empty">还没有主题，先添加一个</div>{% endif %}
+  </div>
+  {% else %}<div class="empty-state"><div class="es-icon">🏷️</div><div class="es-text">还没有主题</div><div class="es-action">先添加一个主题</div></div>{% endif %}
 </div>
 {% else %}{% if topics %}
 <div class="sec">
   <h3>全部主题</h3>
-  <div class="small muted" style="margin:-6px 0 10px">汇总所有已纳管会话的主题；新增主题请先在上方选择具体会话。</div>
+  <div class="empty-state" style="margin-bottom:10px"><div class="es-icon">ℹ️</div><div class="es-text">汇总所有已纳管会话的主题</div><div class="es-action">请先在上方选择一个具体会话，才能新增主题</div></div>
+  <div class="datascroll">
   <table>
     <thead><tr><th style="width:200px">群组</th><th style="width:180px">名称</th><th>关键词</th><th style="width:100px">操作</th></tr></thead>
     <tbody>
     {% for t in topics %}
-      <tr><td class="small">{{ t.group_name or '-' }}</td><td><strong>{{ t.name }}</strong></td><td><span class="small">{{ t.keywords }}</span></td>
-      <td><button class="btn" onclick="delTopic({{ t.id }})">删除</button></td></tr>
+      <tr><td class="small">{{ t.group_name or '-' }}</td><td><strong>{{ t.name }}</strong></td><td>{% for kw in t.keywords.split(', ') %}<span class="chip">{{ kw }}</span>{% endfor %}</td>
+      <td><button class="btn danger" onclick="delTopic({{ t.id }})">删除</button></td></tr>
     {% endfor %}
     </tbody>
   </table>
+  </div>
 </div>
-{% else %}<div class="sec"><div class="empty">{% if groups %}还没有主题；请选择一个会话后添加{% else %}先纳管一个群组{% endif %}</div></div>{% endif %}{% endif %}
+{% else %}<div class="sec"><div class="empty-state"><div class="es-icon">🏷️</div><div class="es-text">{% if groups %}还没有主题{% else %}先纳管一个群组{% endif %}</div>{% if groups %}<div class="es-action">请选择一个会话后添加</div>{% endif %}</div></div>{% endif %}{% endif %}
 {% endblock %}
 {% block scripts %}
 <script>
 const GID = {{ group_id or 'null' }};
+function editTopic(id, name, keywords) {
+  document.getElementById('tId').value = id;
+  document.getElementById('tName').value = name;
+  document.getElementById('tKeys').value = keywords;
+  document.getElementById('formTitle').textContent = '编辑主题';
+  document.getElementById('saveBtn').textContent = '保存';
+  document.getElementById('tName').focus();
+}
 async function saveTopic(){
+  const id = document.getElementById('tId').value;
   const name = document.getElementById('tName').value.trim();
   const keys = document.getElementById('tKeys').value.split(',').map(s=>s.trim()).filter(Boolean);
   if (!name || !keys.length) return toast('名称和关键词都要填');
-  try { await api('/api/topics', {method:'POST', body:{group_id:GID, name, keywords:keys}}); location.reload(); }
+  try {
+    await api('/api/topics', {method:'POST', body:{id: id || null, group_id:GID, name, keywords:keys}});
+    toast('已保存');
+    location.reload();
+  }
   catch(e){ toast(e.message); }
 }
 async function delTopic(id){
-  if (!confirm('删除这个主题？')) return;
+  if (!await confirmModal('确定删除这个主题？', {danger:true, okText:'删除'})) return;
   try { await api('/api/topics/'+id, {method:'DELETE'}); location.reload(); } catch(e){ toast(e.message); }
 }
 </script>

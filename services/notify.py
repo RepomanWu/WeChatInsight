@@ -147,3 +147,79 @@ def channels_status():
         "feishu": bool(_s("feishu_webhook")),
         "dingtalk": bool(_s("dingtalk_webhook")),
     }
+
+
+def test_channel(channel, settings_override=None):
+    """测试单个推送渠道，发送一条「测试消息」。
+
+    settings_override 可传入前端尚未保存的配置（如用户刚填完还没点保存），
+    优先级高于 app.db 里的值。仅用于 settings 页「测试发送」按钮。
+    """
+    ov = settings_override or {}
+    msg = "WeChatInsight 测试推送：配置正确，此为一条测试消息。"
+
+    def _ov_s(key, default=""):
+        if key in ov and ov[key]:
+            return str(ov[key]).strip()
+        return _s(key, default)
+
+    if channel == "email":
+        host = _ov_s("smtp_host")
+        to = [x.strip() for x in _ov_s("mail_to").replace(";", ",").split(",") if x.strip()]
+        if not host or not to:
+            return {"ok": False, "detail": "未配置 SMTP 主机或收件人"}
+        user = _ov_s("smtp_user")
+        pwd = _ov_s("smtp_pass")
+        sender = _ov_s("mail_from") or user
+        em = EmailMessage()
+        em["Subject"] = "WeChatInsight 测试邮件"
+        em["From"] = sender
+        em["To"] = ", ".join(to)
+        em.set_content(msg)
+        try:
+            port = int(_ov_s("smtp_port") or 465)
+            ctx = ssl.create_default_context()
+            if _ov_s("smtp_ssl", "1") == "1":
+                server = smtplib.SMTP_SSL(host, port, timeout=25, context=ctx)
+            else:
+                server = smtplib.SMTP(host, port, timeout=25)
+                server.starttls(context=ctx)
+            with server:
+                if user:
+                    server.login(user, pwd)
+                server.send_message(em)
+            return {"ok": True, "detail": f"已发送至 {len(to)} 个收件人"}
+        except Exception as e:
+            return {"ok": False, "detail": str(e)[:300]}
+
+    if channel == "wecom":
+        url = _ov_s("wecom_webhook")
+        if not url:
+            return {"ok": False, "detail": "未配置企业微信机器人 webhook"}
+        return _post_json(url, {"msgtype": "markdown", "markdown": {"content": msg}})
+
+    if channel == "feishu":
+        url = _ov_s("feishu_webhook")
+        if not url:
+            return {"ok": False, "detail": "未配置飞书机器人 webhook"}
+        payload = {"msg_type": "text", "content": {"text": msg}}
+        secret = _ov_s("feishu_secret")
+        if secret:
+            ts = str(int(time.time()))
+            digest = hmac.new(f"{ts}\n{secret}".encode("utf-8"), b"", hashlib.sha256).digest()
+            payload.update({"timestamp": ts, "sign": base64.b64encode(digest).decode("utf-8")})
+        return _post_json(url, payload)
+
+    if channel == "dingtalk":
+        url = _ov_s("dingtalk_webhook")
+        if not url:
+            return {"ok": False, "detail": "未配置钉钉机器人 webhook"}
+        secret = _ov_s("dingtalk_secret")
+        if secret:
+            ts = str(round(time.time() * 1000))
+            digest = hmac.new(secret.encode("utf-8"), f"{ts}\n{secret}".encode("utf-8"), hashlib.sha256).digest()
+            sign = urllib.parse.quote_plus(base64.b64encode(digest))
+            url = f"{url}{'&' if '?' in url else '?'}timestamp={ts}&sign={sign}"
+        return _post_json(url, {"msgtype": "markdown", "markdown": {"title": "测试", "text": msg}})
+
+    return {"ok": False, "detail": f"未知渠道：{channel}"}

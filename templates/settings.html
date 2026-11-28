@@ -3,7 +3,16 @@
 {% block content %}
 <div class="head"><div><h1>设置</h1><p>路径与开关保存在本机；删除相关开关默认关闭</p></div></div>
 
-<div class="sec">
+<div class="tab-nav" id="settingsTabs">
+  <button class="on" onclick="settingsTab('secDir', this)">目录</button>
+  <button onclick="settingsTab('secDel', this)">删除</button>
+  <button onclick="settingsTab('secLLM', this)">LLM</button>
+  <button onclick="settingsTab('secSched', this)">定时</button>
+  <button onclick="settingsTab('secPush', this)">推送</button>
+  <button onclick="settingsTab('secVer', this)">版本</button>
+</div>
+
+<div class="sec" id="secDir">
   <h3>目录</h3>
   <div class="row">
     <div style="flex:1;min-width:260px"><label>本地备份根目录</label><input type="text" id="backupRoot" value="{{ cfg.backup_root }}"></div>
@@ -15,7 +24,7 @@
   </div>
 </div>
 
-<div class="sec">
+<div class="sec" id="secDel">
   <h3>删除开关</h3>
   <div class="grid g2">
     <div class="card">
@@ -37,7 +46,7 @@
   <div class="small muted" style="margin-top:10px">程序不会删除聊天文本，也不会修改 db_storage。文本清理请在微信内“清空聊天记录”。</div>
 </div>
 
-<div class="sec">
+<div class="sec" id="secLLM">
   <h3>LLM 总结（可选）</h3>
   <p class="small muted">兼容 OpenAI 接口；不填则只使用规则版摘要。密钥仅保存在本机 app.db。</p>
   <div class="row" style="margin-top:8px">
@@ -47,7 +56,7 @@
   <div style="margin-top:10px"><label>API Key</label><input type="password" id="llmKey" value="{{ settings.llm_api_key }}"></div>
 </div>
 
-<div class="sec">
+<div class="sec" id="secSched">
   <h3>定时同步与报告</h3>
   <p class="small muted">开启后按设定时间自动同步全部已纳管会话并生成报告；服务需保持运行。周报按自然周区间生成。</p>
   <div class="row" style="margin-top:8px">
@@ -81,9 +90,10 @@
     <button class="btn" onclick="runNow('all')">立即同步并生成日报 + 周报</button>
     <span class="small muted" id="schedMsg"></span>
   </div>
+  <div id="nextRunPreview" class="small muted"></div>
 </div>
 
-<div class="sec">
+<div class="sec" id="secPush">
   <h3>报告推送</h3>
   <p class="small muted">报告生成后推送「摘要 + 技术焦点」到以下渠道；邮件可附带报告 ZIP。多个渠道可同时启用。</p>
   <div class="card" style="margin-top:10px">
@@ -130,12 +140,14 @@
       <div style="flex:1;min-width:220px"><label>发件人（留空同账号）</label><input type="text" id="mailFrom" value="{{ settings.mail_from }}"></div>
       <div style="flex:1;min-width:220px"><label>收件人（多个用逗号分隔）</label><input type="text" id="mailTo" value="{{ settings.mail_to }}"></div>
     </div>
+    <div class="row" style="margin-top:10px"><button class="btn" onclick="testNotify('email')">测试发送</button><span class="small muted" id="testMailMsg"></span></div>
   </div>
   <div class="grid g2" style="margin-top:12px">
     <div class="card">
       <h3>企业微信机器人</h3>
       <label>Webhook 地址</label>
       <input type="text" id="wecomWebhook" value="{{ settings.wecom_webhook }}" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...">
+      <div class="row" style="margin-top:8px"><button class="btn" onclick="testNotify('wecom')">测试发送</button><span class="small muted" id="testWecomMsg"></span></div>
     </div>
     <div class="card">
       <h3>钉钉机器人</h3>
@@ -143,6 +155,7 @@
       <input type="text" id="dingtalkWebhook" value="{{ settings.dingtalk_webhook }}" placeholder="https://oapi.dingtalk.com/robot/send?access_token=...">
       <label style="margin-top:8px">加签密钥（可选）</label>
       <input type="password" id="dingtalkSecret" value="{{ settings.dingtalk_secret }}">
+      <div class="row" style="margin-top:8px"><button class="btn" onclick="testNotify('dingtalk')">测试发送</button><span class="small muted" id="testDingtalkMsg"></span></div>
     </div>
     <div class="card">
       <h3>飞书机器人</h3>
@@ -150,6 +163,7 @@
       <input type="text" id="feishuWebhook" value="{{ settings.feishu_webhook }}" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/...">
       <label style="margin-top:8px">加签密钥（可选）</label>
       <input type="password" id="feishuSecret" value="{{ settings.feishu_secret }}">
+      <div class="row" style="margin-top:8px"><button class="btn" onclick="testNotify('feishu')">测试发送</button><span class="small muted" id="testFeishuMsg"></span></div>
     </div>
     <div class="card">
       <h3>上次定时结果</h3>
@@ -158,7 +172,7 @@
   </div>
 </div>
 
-<div class="sec">
+<div class="sec" id="secVer">
   <h3>版本与更新</h3>
   <p class="small muted">当前版本 <b>v{{ app_version }}</b>。配置版本清单地址后，启动页面会自动检查新版本并在顶部提示。</p>
   <div class="row" style="margin-top:10px">
@@ -176,6 +190,7 @@
   <button class="btn pri" onclick="save()">保存设置</button>
   <span class="small muted" id="smsg"></span>
 </div>
+<div class="sticky-save" id="stickySave"><span class="ss-dirty" id="ssDirty" hidden>有未保存的改动</span><span style="flex:1"></span><button class="btn pri" onclick="save()">保存设置</button></div>
 {% endblock %}
 {% block scripts %}
 <script>
@@ -225,6 +240,8 @@ async function save(){
     await api('/api/settings', {method:'POST', body});
     dirty = false;
     document.getElementById('smsg').textContent = '';
+    document.getElementById('stickySave').classList.remove('show');
+    document.getElementById('ssDirty').hidden = true;
     toast('已保存');
   }
   catch(e){ toast(e.message); }
@@ -301,7 +318,74 @@ function markDirty(){
   if (dirty) return;
   dirty = true;
   document.getElementById('smsg').textContent = '有未保存的改动';
+  document.getElementById('stickySave').classList.add('show');
+  document.getElementById('ssDirty').hidden = false;
 }
+
+/* ---------- 分区 tab 导航 ---------- */
+function settingsTab(target, btn){
+  document.querySelectorAll('#settingsTabs button').forEach(b=>b.classList.remove('on'));
+  btn.classList.add('on');
+  document.querySelectorAll('[id^=sec]').forEach(s=>{ s.style.display = 'none'; });
+  document.getElementById(target).style.display = '';
+}
+
+/* ---------- 测试发送 ---------- */
+async function testNotify(channel){
+  let settings = {};
+  if (channel === 'email'){
+    settings = {
+      smtp_host: document.getElementById('smtpHost').value.trim(),
+      smtp_port: String(Number(document.getElementById('smtpPort').value || 465)),
+      smtp_ssl: document.getElementById('smtpSsl').value,
+      smtp_user: document.getElementById('smtpUser').value.trim(),
+      smtp_pass: document.getElementById('smtpPass').value,
+      mail_from: document.getElementById('mailFrom').value.trim(),
+      mail_to: document.getElementById('mailTo').value.trim()
+    };
+  } else if (channel === 'wecom'){
+    settings = { webhook: document.getElementById('wecomWebhook').value.trim() };
+  } else if (channel === 'dingtalk'){
+    settings = { webhook: document.getElementById('dingtalkWebhook').value.trim(), secret: document.getElementById('dingtalkSecret').value.trim() };
+  } else if (channel === 'feishu'){
+    settings = { webhook: document.getElementById('feishuWebhook').value.trim(), secret: document.getElementById('feishuSecret').value.trim() };
+  }
+  const msgEl = {email:'testMailMsg', wecom:'testWecomMsg', dingtalk:'testDingtalkMsg', feishu:'testFeishuMsg'}[channel];
+  const el = document.getElementById(msgEl);
+  el.textContent = '发送中…';
+  try{
+    const r = await api('/api/notify/test', {method:'POST', body:{channel, settings}});
+    if (r.ok){ el.textContent = ''; toast('测试发送成功'); }
+    else { el.textContent = ''; toast('发送失败：' + (r.detail || ''), 8000); }
+  }catch(e){ el.textContent = ''; toast('发送失败：' + e.message, 8000); }
+}
+
+/* ---------- 定时任务下次执行预览 ---------- */
+function updateNextRun(){
+  const el = document.getElementById('nextRunPreview');
+  if (!el) return;
+  if (document.getElementById('schedEnabled').checked !== true){ el.textContent = ''; return; }
+  const now = new Date();
+  const mode = document.getElementById('schedMode').value;
+  let next = null;
+  if (mode === 'interval'){
+    const days = Math.max(1, Number(document.getElementById('schedInterval').value) || 1);
+    next = new Date(now.getTime() + days * 86400000);
+  } else {
+    const time = (document.getElementById('schedTime').value || '06:00').split(':');
+    const h = Number(time[0]) || 0, m = Number(time[1]) || 0;
+    next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0, 0);
+    if (next <= now) next.setDate(next.getDate() + 1);
+  }
+  const y = next.getFullYear(), mo = String(next.getMonth()+1).padStart(2,'0'), d = String(next.getDate()).padStart(2,'0');
+  const hh = String(next.getHours()).padStart(2,'0'), mm = String(next.getMinutes()).padStart(2,'0');
+  el.textContent = '下次执行：' + y + '-' + mo + '-' + d + ' ' + hh + ':' + mm;
+}
+['schedEnabled','schedMode','schedInterval','schedTime'].forEach(id=>{
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('change', updateNextRun);
+});
+updateNextRun();
 const mainEl = document.querySelector('.main');
 if (mainEl) {
   mainEl.addEventListener('input', markDirty);

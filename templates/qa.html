@@ -11,26 +11,30 @@
 <div class="sec">
   <div class="row">
     <div style="width:340px"><label>会话</label>
-      <select id="group">
+      <select id="group" onchange="localSet('wi_qa_group', this.value)">
         <option value="">全部会话</option>
         {% for t, items in grouped_groups %}<optgroup label="{{ t }}（{{ items|length }}）">
         {% for g in items %}<option value="{{ g.id }}">{{ g.display_name }}</option>{% endfor %}
         </optgroup>{% endfor %}
       </select>
     </div>
-    <label class="chk"><input type="checkbox" id="useLlm" {{ 'checked' if llm_ready else '' }}> 用大模型作答</label>
+    <label class="chk"><input type="checkbox" id="useLlm" {{ 'checked' if llm_ready else '' }} onchange="localSet('wi_qa_llm', this.checked? '1':'0')"> 用大模型作答</label>
     <label class="chk"><input type="checkbox" id="allowReport" checked> 允许按需生成日报/周报</label>
   </div>
   <div class="small muted" style="margin-top:8px">
     时间范围从问题里自动识别：今天 / 昨天 / 本周 / 上周 / 最近 3 天 / 本月……默认近 7 天。
-    示例：上周大家聊了什么？ · FFmpeg 转码怎么配置？ · 生成昨天的日报
+    示例：
+    <span class="chip" onclick="document.getElementById('q').value='上周大家聊了什么？';ask()">上周大家聊了什么？</span>
+    <span class="chip" onclick="document.getElementById('q').value='FFmpeg 转码怎么配置？';ask()">FFmpeg 转码怎么配置？</span>
+    <span class="chip" onclick="document.getElementById('q').value='生成昨天的日报';ask()">生成昨天的日报</span>
+    <span class="chip" onclick="document.getElementById('q').value='最近三天在聊什么';ask()">最近三天在聊什么</span>
   </div>
 </div>
 
 <div class="sec">
-  <div id="log" class="qa-log"><div class="empty">还没有提问</div></div>
+  <div id="log" class="qa-log"><div class="empty-state"><div class="es-icon">💬</div><div class="es-text">还没有提问</div><div class="es-action">在下方输入框提问，Ctrl+Enter 发送</div></div></div>
   <div class="row" style="margin-top:12px;align-items:stretch">
-    <div style="flex:1"><textarea id="q" rows="2" placeholder="输入问题，Ctrl+Enter 发送"></textarea></div>
+    <div style="flex:1"><textarea id="q" rows="2" placeholder="输入问题，Ctrl+Enter 发送" oninput="autoGrow(this)" style="min-height:40px;resize:none"></textarea></div>
     <button class="btn pri" id="send" data-nolock="1" onclick="ask()">提问</button>
   </div>
 </div>
@@ -56,6 +60,12 @@
 <script>
 const log = document.getElementById('log');
 let busy = false;
+let history = [];
+
+function clearEmpty() {
+  const e = log.querySelector('.empty-state');
+  if (e) e.remove();
+}
 
 function bubble(cls, html) {
   const d = document.createElement('div');
@@ -66,9 +76,8 @@ function bubble(cls, html) {
   return d;
 }
 
-function clearEmpty() {
-  const e = log.querySelector('.empty');
-  if (e) e.remove();
+function renderQ(question) {
+  bubble('me', '<div class="qa-body">' + esc(question) + '</div>');
 }
 
 function renderAnswer(r) {
@@ -81,6 +90,7 @@ function renderAnswer(r) {
   if (!r.llm_used) tags.push('<span class="tag warn">规则回答</span>');
   if (r.report) tags.push('<a class="tag ok" href="' + r.report.url + '">打开报告</a>');
   html += '<div class="qa-tags">' + tags.join('') + '</div>';
+  html += '<button class="copy-btn" onclick="copyToClipboard(this.parentElement.querySelector(\'.qa-body\').textContent)">复制</button>';
 
   if (r.hits && r.hits.length) {
     html += '<details class="qa-cites"><summary>引用消息 ' + r.hits.length + ' 条</summary><div class="qa-cite-list">';
@@ -95,13 +105,36 @@ function renderAnswer(r) {
   return html;
 }
 
+function saveHistory(question, answer) {
+  history.push({ q: question, a: answer });
+  if (history.length > 50) history = history.slice(-50);
+  localSet('wi_qa_history', JSON.stringify(history));
+}
+
+function restoreHistory() {
+  try {
+    const raw = localGet('wi_qa_history', null);
+    if (!raw) return;
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr) || !arr.length) return;
+    history = arr;
+    clearEmpty();
+    history.forEach(item => {
+      renderQ(item.q);
+      const wait = bubble('bot', '');
+      wait.innerHTML = renderAnswer(item.a);
+    });
+    log.scrollTop = log.scrollHeight;
+  } catch (e) { /* ignore corrupt history */ }
+}
+
 async function ask() {
   if (busy) return;
   const q = document.getElementById('q').value.trim();
   if (!q) { toast('先输入问题'); return; }
   const gid = document.getElementById('group').value;
   clearEmpty();
-  bubble('me', '<div class="qa-body">' + esc(q) + '</div>');
+  renderQ(q);
   document.getElementById('q').value = '';
   const wait = bubble('bot', '<div class="qa-body muted">检索中…</div>');
   busy = true;
@@ -116,6 +149,7 @@ async function ask() {
       }
     });
     wait.innerHTML = renderAnswer(r);
+    saveHistory(q, r);
   } catch (e) {
     wait.innerHTML = '<div class="qa-body" style="color:var(--danger)">' + esc(e.message) + '</div>';
   } finally {
@@ -166,5 +200,20 @@ async function rotateToken() {
 document.getElementById('q').addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ask(); }
 });
+
+/* 页面加载：恢复会话/LLM 开关偏好 + 对话历史 */
+(function restorePrefs() {
+  const g = localGet('wi_qa_group', '');
+  if (g) {
+    const sel = document.getElementById('group');
+    if ([...sel.options].some(o => o.value === g)) sel.value = g;
+  }
+  const llm = localGet('wi_qa_llm', '');
+  const cb = document.getElementById('useLlm');
+  if (llm === '1') cb.checked = true;
+  else if (llm === '0') cb.checked = false;
+  restoreHistory();
+})();
+
 </script>
 {% endblock %}

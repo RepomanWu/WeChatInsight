@@ -12,14 +12,14 @@
   <form class="row" method="get" action="/reports">
     <div style="flex:1;min-width:220px"><label>搜索</label><input type="text" name="q" value="{{ q }}" placeholder="标题、摘要、主题"></div>
     <div style="width:300px"><label>群组</label>
-      <select name="group_id"><option value="">全部</option>
+      <select name="group_id" onchange="this.form.submit()"><option value="">全部</option>
         {% for t, items in grouped_groups %}<optgroup label="{{ t }}（{{ items|length }}）">
         {% for g in items %}<option value="{{ g.id }}" {{ 'selected' if request.args.get('group_id')|int == g.id }}>{{ g.display_name }}</option>{% endfor %}
         </optgroup>{% endfor %}
       </select>
     </div>
     <div style="width:120px"><label>粒度</label>
-      <select name="period">
+      <select name="period" onchange="this.form.submit()">
         <option value="">全部</option>
         {% for v, n in [('day','日报'),('week','周报'),('month','月报')] %}
         <option value="{{ v }}" {{ 'selected' if request.args.get('period') == v }}>{{ n }}</option>
@@ -41,6 +41,7 @@
     </div>
   </div>
   {% if reports %}
+  <div class="datascroll" style="max-height:none">
   <table id="repTable">
     <thead><tr>
       <th style="width:34px"><input type="checkbox" id="allBox" onclick="toggleAll(this)"></th>
@@ -50,15 +51,16 @@
     {% for r in reports %}
       <tr>
         <td><input type="checkbox" name="rid" value="{{ r.id }}" onclick="updateDel()"></td>
-        <td><a href="/reports/{{ r.id }}"><strong>{{ r.title }}</strong></a><div class="small muted">{{ r.summary[:80] }}{% if r.summary|length > 80 %}…{% endif %}</div></td>
+        <td><a href="/reports/{{ r.id }}"><strong>{{ r.title }}</strong></a><div class="small muted" title="{{ r.summary }}">{{ r.summary[:80] }}{% if r.summary|length > 80 %}…{% endif %}</div></td>
         <td class="small">{{ r.group_name }}</td>
-        <td class="small muted">{{ r.period_start }} ~ {{ r.period_end }} · {{ {'week':'周','day':'日','month':'月'}.get(r.period_type,'周') }}</td>
+        <td class="small muted">{{ r.period_start }} ~ {{ r.period_end }}<br><span class="tag">{{ {'week':'周','day':'日','month':'月'}.get(r.period_type,'周') }}</span></td>
         <td class="small muted">{{ r.created_at | ts }}</td>
         <td><a class="btn" href="/reports/{{ r.id }}">打开</a> <a class="btn" href="/reports/{{ r.id }}/download">ZIP</a> <button class="btn danger" onclick="delIds([{{ r.id }}], false)">删除</button></td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
+  </div>
   {% if pages > 1 %}
   <div class="row" style="justify-content:center;align-items:center;gap:10px;margin-top:14px">
     {% if page > 1 %}<a class="btn" href="/reports?{{ (base_qs ~ '&') if base_qs else '' }}page={{ page - 1 }}">上一页</a>{% endif %}
@@ -66,7 +68,7 @@
     {% if page < pages %}<a class="btn" href="/reports?{{ (base_qs ~ '&') if base_qs else '' }}page={{ page + 1 }}">下一页</a>{% endif %}
   </div>
   {% endif %}
-  {% else %}<div class="empty">还没有报告</div>{% endif %}
+  {% else %}<div class="empty-state"><div class="es-icon">📋</div><div class="es-text">还没有报告</div><div class="es-action"><a class="btn pri" href="/chats">去会话生成报告</a></div></div>{% endif %}
 </div>
 {% endblock %}
 {% block scripts %}
@@ -97,8 +99,8 @@ function updateDel(){
 }
 
 async function delIds(ids, all){
-  if(!confirm(all ? '确定删除当前筛选条件下的全部报告？报告文件会一并删除。'
-                 : `确定删除选中的 ${ids.length} 份报告？报告文件会一并删除。`)) return;
+  if(!await confirmModal(all ? '确定删除当前筛选条件下的全部报告？报告文件会一并删除。'
+                 : `确定删除选中的 ${ids.length} 份报告？报告文件会一并删除。`, {danger:true, okText:'删除'})) return;
   try{
     const body = all ? Object.assign({all:true}, FILTERS) : {ids};
     const r = await api('/api/reports/batch_delete', {method:'POST', body});

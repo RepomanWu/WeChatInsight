@@ -10,9 +10,12 @@
   </div>
 </div>
 
-<div class="sec glow">
-  <h3>新手引导 · 5 步上手</h3>
-  <p class="small muted" style="margin:-6px 0 14px">第一次用？按顺序点击每一步，展开看具体怎么做（可点开 / 收起）。</p>
+<div class="sec glow" id="guideSec">
+  <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:0">
+    <h3 style="margin:0">新手引导 · 5 步上手</h3>
+    <button class="btn ghost small" onclick="document.getElementById('guideSec').style.display='none';localSet('wi_hide_guide','1')">不再提示</button>
+  </div>
+  <p class="small muted" style="margin:6px 0 14px">第一次用？按顺序点击每一步，展开看具体怎么做（可点开 / 收起）。</p>
   <div class="steps">
     <div class="step" data-expand>
       <div class="sno">1</div>
@@ -63,10 +66,10 @@
 </div>
 
 <div class="grid g4" style="margin-top:16px">
-  <div class="card stat"><div class="num">{{ stats.groups }}</div><div class="lbl">纳管会话</div></div>
-  <div class="card stat"><div class="num">{{ "{:,}".format(stats.messages) }}</div><div class="lbl">已入库消息</div></div>
-  <div class="card stat"><div class="num">{{ stats.reports }}</div><div class="lbl">总结报告</div></div>
-  <div class="card stat"><div class="num">{{ stats.backups }}</div><div class="lbl">备份批次</div></div>
+  <a href="/chats" style="text-decoration:none;color:inherit" class="card stat"><div class="num">{{ stats.groups }}</div><div class="lbl">纳管会话</div></a>
+  <a href="/chats" style="text-decoration:none;color:inherit" class="card stat"><div class="num">{{ "{:,}".format(stats.messages) }}</div><div class="lbl">已入库消息</div></a>
+  <a href="/reports" style="text-decoration:none;color:inherit" class="card stat"><div class="num">{{ stats.reports }}</div><div class="lbl">总结报告</div></a>
+  <a href="/jobs" style="text-decoration:none;color:inherit" class="card stat"><div class="num">{{ stats.backups }}</div><div class="lbl">备份批次</div></a>
 </div>
 
 <div class="sec">
@@ -74,11 +77,11 @@
   <div class="grid g4">
     <div class="card">
       <h3>解密密钥</h3>
-      <p class="hint">{% if health.key_ok %}<span class="tag ok">可用</span>{% else %}<span class="tag bad">缺失</span>{% endif %}</p>
+      <p class="hint">{% if health.key_ok %}<span class="tag ok">可用</span>{% else %}<span class="tag bad">缺失</span> <a href="/settings" class="btn small">去设置</a>{% endif %}</p>
     </div>
     <div class="card">
       <h3>明文数据库</h3>
-      <p class="hint">{{ health.db_count }} 个分片 {% if health.db_count %}<span class="tag ok">就绪</span>{% else %}<span class="tag bad">未解密</span>{% endif %}</p>
+      <p class="hint">{{ health.db_count }} 个分片 {% if health.db_count %}<span class="tag ok">就绪</span>{% else %}<span class="tag bad">未解密</span> <a href="/settings" class="btn small">去设置</a>{% endif %}</p>
     </div>
     <div class="card">
       <h3>微信进程</h3>
@@ -90,11 +93,11 @@
     </div>
   </div>
   <div class="kv" style="margin-top:16px">
-    <b>原始数据</b><span class="small">{{ health.account_root }}{% if not health.account_exists %} <span class="tag bad">不存在</span>{% endif %}</span>
-    <b>明文库</b><span class="small">{{ health.decrypted_db_root }}</span>
-    <b>备份根</b><span class="small">{{ health.backup_root }}</span>
-    <b>云同步目录</b><span class="small">{{ health.cloud_sync_dir or '未设置（仅本地备份）' }}</span>
-    <b>报告库</b><span class="small">{{ health.report_root }}</span>
+    <b>原始数据</b><span class="small truncate" style="max-width:400px;display:inline-block;vertical-align:bottom">{{ health.account_root }}{% if not health.account_exists %} <span class="tag bad">不存在</span>{% endif %}</span>
+    <b>明文库</b><span class="small truncate" style="max-width:400px;display:inline-block;vertical-align:bottom">{{ health.decrypted_db_root }}</span>
+    <b>备份根</b><span class="small truncate" style="max-width:400px;display:inline-block;vertical-align:bottom">{{ health.backup_root }}</span>
+    <b>云同步目录</b><span class="small truncate" style="max-width:400px;display:inline-block;vertical-align:bottom">{{ health.cloud_sync_dir or '未设置（仅本地备份）' }}</span>
+    <b>报告库</b><span class="small truncate" style="max-width:400px;display:inline-block;vertical-align:bottom">{{ health.report_root }}</span>
   </div>
 </div>
 
@@ -110,7 +113,8 @@
       {% endfor %}
       </tbody>
     </table>
-    {% else %}<div class="empty">还没有报告，先去会话页生成一份</div>{% endif %}
+    {% else %}<div class="empty-state"><div class="es-icon"></div><div class="es-text">还没有报告</div><a class="btn pri es-action" href="/chats">去会话页生成</a></div>{% endif %}
+    <div style="text-align:right;margin-top:8px"><a href="/reports" class="btn small">查看全部报告 →</a></div>
   </div>
   <div class="sec" style="margin-top:0">
     <h3>最近任务</h3>
@@ -125,7 +129,13 @@
       {% endfor %}
       </tbody>
     </table>
-    {% else %}<div class="empty">暂无任务</div>{% endif %}
+    {% else %}<div class="empty-state"><div class="es-icon"></div><div class="es-text">暂无任务</div><a class="btn pri es-action" href="/jobs">去任务中心</a></div>{% endif %}
+    <div style="text-align:right;margin-top:8px"><a href="/jobs" class="btn small">查看全部任务 →</a></div>
   </div>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+if (localGet('wi_hide_guide') === '1') { document.getElementById('guideSec').style.display = 'none'; }
+</script>
 {% endblock %}

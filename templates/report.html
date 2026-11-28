@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ d.title }}</title>
 <style>
-  :root{--bg:#f4f6f9;--card:#fff;--ink:#17202a;--muted:#6b7785;--line:#e2e8ee;--pri:#1f4fd8;--pri-soft:#e8eefe;--ok:#0f7a5c;--warn:#b45309}
+  :root{--bg:#f4f6f9;--card:#fff;--ink:#17202a;--muted:#6b7785;--line:#e2e8ee;--pri:#3b5cf0;--pri-soft:#e9eeff;--ok:#0f7a5c;--warn:#b45309}
   *{box-sizing:border-box;margin:0;padding:0}
   body{background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.7;font-size:14px}
   .wrap{max-width:1000px;margin:0 auto;padding:38px 26px 60px}
@@ -53,10 +53,21 @@
   .rit .u{color:var(--pri)}
   .focus-h{font-size:11px;color:var(--warn);letter-spacing:.08em;margin-top:8px}
   @media(max-width:760px){.cards{grid-template-columns:repeat(2,1fr)}.cols{grid-template-columns:1fr}}
+  @media(max-width:480px){.cards{grid-template-columns:1fr}}
+  /* 返回顶部 */
+  .back-top{position:fixed;right:24px;bottom:24px;width:40px;height:40px;border-radius:50%;background:var(--pri);color:#fff;border:none;cursor:pointer;font-size:18px;box-shadow:0 6px 18px -4px rgba(59,92,240,.6);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:50}
+  .back-top.show{opacity:1;pointer-events:auto}
+  .back-top:hover{transform:translateY(-3px)}
+  /* 章节导航 */
+  .toc{position:fixed;left:12px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:4px;z-index:40}
+  .toc a{width:8px;height:8px;border-radius:50%;background:#c8d2e0;transition:all .2s}
+  .toc a.on{background:var(--pri);transform:scale(1.4)}
+  @media(max-width:900px){.toc{display:none}}
 </style>
 </head>
 <body>
 <div class="wrap">
+  <div class="toc" id="toc"></div>
   <header>
     <div class="kicker">WECHATINSIGHT · {{ d.period_label }} · {{ {'day':'DAILY','week':'WEEKLY','month':'MONTHLY'}.get(d.period_type,'WEEKLY') }}</div>
     <h1>{{ d.title }}</h1>
@@ -73,7 +84,7 @@
     <div class="card"><div class="num">{{ "{:,}".format(d.media_total) }}</div><div class="lbl">资源分享</div></div>
   </div>
 
-  <section>
+  <section id="sec-tech">
     <h2>技术焦点（GitHub / 开源 / AI / FFmpeg / 国际时事等）</h2>
     <div class="panel">
       {% for t in d.tech %}
@@ -87,7 +98,7 @@
     </div>
   </section>
 
-  <section>
+  <section id="sec-buckets">
     <h2>分时段消息量</h2>
     <div class="panel">
       {% if d.buckets_asc %}
@@ -101,7 +112,7 @@
     </div>
   </section>
 
-  <section>
+  <section id="sec-topics">
     <h2>按{{ d.bucket_unit }}汇总的聊天主题内容（时间倒序）</h2>
     <div class="panel">
       <div class="filters">
@@ -302,13 +313,54 @@
       if (ok) shown++;
     });
     document.getElementById('bcount').textContent = '显示 ' + shown + ' / ' + bucketTotal + ' 个周期';
+    // 持久化筛选状态
+    try { localStorage.setItem('wi_report_filter', JSON.stringify({q, kind, tech, focus})); } catch(e){}
   }
   function resetFilter() {
     document.getElementById('bq').value = '';
     ['bkind', 'btech', 'bfocus'].forEach(id => document.getElementById(id).value = '');
     applyFilter();
   }
+  // 恢复筛选状态
+  try {
+    const saved = JSON.parse(localStorage.getItem('wi_report_filter') || '{}');
+    if (saved.q) document.getElementById('bq').value = saved.q;
+    if (saved.kind) document.getElementById('bkind').value = saved.kind;
+    if (saved.tech) document.getElementById('btech').value = saved.tech;
+    if (saved.focus) document.getElementById('bfocus').value = saved.focus;
+  } catch(e){}
   applyFilter();
+
+  // 章节导航 TOC
+  (function(){
+    const secs = document.querySelectorAll('section[id]');
+    const toc = document.getElementById('toc');
+    if (!secs.length || !toc) return;
+    secs.forEach(s => {
+      const a = document.createElement('a');
+      a.href = '#' + s.id;
+      a.title = s.querySelector('h2') ? s.querySelector('h2').textContent.replace(/[（）]/g,'').slice(0,20) : '';
+      a.onclick = e => { e.preventDefault(); s.scrollIntoView({behavior:'smooth', block:'start'}); };
+      toc.appendChild(a);
+    });
+    const dots = [...toc.children];
+    const obs = new IntersectionObserver(entries => {
+      entries.forEach(en => {
+        const i = [...secs].indexOf(en.target);
+        if (i >= 0 && en.isIntersecting) dots.forEach((d,j) => d.classList.toggle('on', j === i));
+      });
+    }, {rootMargin:'-30% 0px -60% 0px'});
+    secs.forEach(s => obs.observe(s));
+  })();
+
+  // 返回顶部
+  (function(){
+    const btn = document.createElement('button');
+    btn.className = 'back-top'; btn.innerHTML = '↑'; btn.title = '返回顶部';
+    document.body.appendChild(btn);
+    btn.onclick = () => window.scrollTo({top:0, behavior:'smooth'});
+    window.addEventListener('scroll', () => { btn.classList.toggle('show', window.scrollY > 400); }, {passive:true});
+  })();
 </script>
 </body>
 </html>

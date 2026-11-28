@@ -44,7 +44,17 @@
   <div class="ctx-target" id="ctxTarget" title=""></div>
 </div>
 
-<div class="sec">
+<div class="tab-nav">
+  <button class="on" onclick="mediaScroll(this,'sec1')">盘点</button>
+  <button onclick="mediaScroll(this,'sec2')">备份</button>
+  <button onclick="mediaScroll(this,'sec3')">历史</button>
+  <button onclick="mediaScroll(this,'sec4')">解密</button>
+  <button onclick="mediaScroll(this,'sec5')">缓存</button>
+  <button onclick="mediaScroll(this,'sec6')">隔离区</button>
+  <button onclick="mediaScroll(this,'sec7')">删除</button>
+</div>
+
+<div class="sec" id="sec1">
   <h3>1. 媒体盘点</h3>
   <div class="row" style="align-items:center">
     <div>
@@ -62,7 +72,7 @@
   <div id="mList" style="max-height:380px;overflow:auto;margin-top:10px"></div>
 </div>
 
-<div class="sec">
+<div class="sec" id="sec2">
   <h3>2. 执行备份</h3>
   <p class="small muted">备份到 <b id="bTargetPreview">{{ cfg.backup_root }}\&lt;类型&gt;\&lt;会话名&gt;\&lt;月份&gt;</b>：群聊、私聊、客服、公众号分别放进自己的目录，互不混放。<span id="bRangeHint"></span></p>
   <div class="row">
@@ -71,9 +81,12 @@
   </div>
   <div class="row" style="margin-top:10px">
     <label class="small"><input type="checkbox" id="bDry" checked onchange="saveForm()"> 只演练，不复制</label>
-    <label class="small"><input type="checkbox" id="bDelLocal" onchange="saveForm()"> 本地备份校验后删除源文件（进隔离区，7 天后才永久删除）</label>
-    <label class="small"><input type="checkbox" id="bDelCloud" onchange="saveForm()"> 云交接后删除源文件</label>
-    <label class="small"><input type="checkbox" id="bCloudOk" onchange="saveForm()"> 我确认云盘已完成同步</label>
+    <fieldset style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:0">
+      <legend class="small muted">删除选项</legend>
+      <label class="small"><input type="checkbox" id="bDelLocal" onchange="saveForm()"> 本地备份校验后删除源文件（进隔离区，7 天后才永久删除）</label>
+      <label class="small"><input type="checkbox" id="bDelCloud" onchange="saveForm()"> 云交接后删除源文件</label>
+      <label class="small"><input type="checkbox" id="bCloudOk" onchange="saveForm()"> 我确认云盘已完成同步</label>
+    </fieldset>
     <label class="small"><input type="checkbox" id="bUnverified" onchange="saveForm()"> 包含未匹配视频</label>
     <button class="btn pri" id="bGo" onclick="startBackup()">开始备份</button>
   </div>
@@ -82,7 +95,7 @@
   <div class="small muted" id="bMsg" style="margin-top:6px"></div>
 </div>
 
-<div class="sec">
+<div class="sec" id="sec3">
   <h3>3. 备份历史</h3>
   {% if runs %}
   <div class="datascroll" style="max-height:320px;overflow:auto">
@@ -107,7 +120,7 @@
   {% else %}<div class="empty">还没有备份批次</div>{% endif %}
 </div>
 
-<div class="sec">
+<div class="sec" id="sec4">
   <h3>4. 图片解密预览 / 导出</h3>
   <p class="small muted">备份里的图片已解密成可看的 jpg/png，导出只是再复制一份到独立目录。若个别图片提示缺密钥：保持微信登录，在微信里点开任意一张图片看大图，再点「获取图片密钥」。密钥只取一次，之后可离线解密。</p>
   <div class="row" style="margin-top:8px">
@@ -128,7 +141,7 @@
   <div class="small muted" id="pMsg" style="margin-top:6px"></div>
 </div>
 
-<div class="sec">
+<div class="sec" id="sec5">
   <h3>5. 缓存清理</h3>
   <div class="row">
     <span class="small muted">按当前会话清理缩略图 / 空文件{% if cfg.cloud_sync_dir %}，勾选后包含全局 cache/temp{% endif %}。</span>
@@ -140,7 +153,7 @@
   <div class="small muted" style="margin-top:6px">如提示“删除功能未启用”：请到 <a href="/settings">设置</a> 页打开「允许删除」开关后再试；清理前需完全退出微信。</div>
 </div>
 
-<div class="sec">
+<div class="sec" id="sec6">
   <h3>6. 隔离区（清理/删除的“回收站”）</h3>
   <p class="small muted">被「清理」或「备份后删除源文件」移出的文件先放在这里，保留 {{ cfg.quarantine_retention_days }} 天；到期复查 SHA-256 无误才真正删除，期间可随时放弃。</p>
   <div class="row" style="margin:8px 0;align-items:center;gap:14px">
@@ -155,7 +168,7 @@
     <thead><tr><th>原路径</th><th class="num">大小</th><th>到期</th><th>状态</th></tr></thead>
     <tbody>
     {% for q in quarantine_items %}
-      <tr><td class="small">{{ q.original_path }}</td><td class="num small">{{ "{:,}".format(q.size or 0) }}</td>
+      <tr><td class="truncate small" style="max-width:300px" title="{{ q.original_path }}">{{ q.original_path }}</td><td class="num small">{{ "{:,}".format(q.size or 0) }}</td>
       <td class="small muted">{{ q.purge_after | ts }}</td><td><span class="tag">{{ q.state }}</span></td></tr>
     {% endfor %}
     </tbody>
@@ -167,7 +180,7 @@
   {% else %}<div class="empty">隔离区为空</div>{% endif %}
 </div>
 
-<div class="sec" id="hardDeleteSec">
+<div class="sec" id="sec7">
   <h3>7. 彻底删除本机会话数据</h3>
   <p class="small muted">针对「清理后重新登录微信，图片/文件仍在」：把选定会话的全部本机媒体<b>强制备份并逐个 SHA-256 校验</b>，全部通过后再<b>永久删除</b>本机媒体文件，并删除本工具库中该会话的入库数据与解密副本明文表。<b>删除不可恢复。</b></p>
   <div class="small" style="margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(220,50,50,.08);color:var(--danger,#d33)">
@@ -210,6 +223,12 @@ const TYPE_DIR = {group:'群聊', private:'私聊', service:'客服', official:'
 let curGroup = null, curRange = 'all';
 
 const $ = id => document.getElementById(id);
+
+function mediaScroll(btn, secId){
+  document.querySelectorAll('.tab-nav button').forEach(b=>b.classList.remove('on'));
+  btn.classList.add('on');
+  document.getElementById(secId).scrollIntoView({behavior:'smooth'});
+}
 
 function groupById(id){ return GROUPS.find(g => String(g.id) === String(id)) || null; }
 
@@ -337,11 +356,11 @@ async function startBackup(){
   saveForm();
   const gid = $('mGroup').value, r = rangeTs();
   const dry = $('bDry').checked;
-  if (!dry && !confirm('将执行真实文件复制（不删除源文件），继续？')) return;
+  if (!dry && !await confirmModal('将执行真实文件复制（不删除源文件），继续？')) return;
   const cloudOk = $('bCloudOk').checked;
   const delCloud = $('bDelCloud').checked;
   if (delCloud && !cloudOk) return toast('勾选“云交接后删除”前，请先确认云盘已同步');
-  if(($('bDelLocal').checked || delCloud) && !confirm('删除会先把源文件移入隔离区，确认继续？')) return;
+  if(($('bDelLocal').checked || delCloud) && !await confirmModal('删除会先把源文件移入隔离区，确认继续？')) return;
   const body = {
     group_id: gid ? Number(gid) : null, kinds: kinds(),
     target_dir: $('bTarget').value.trim(),
@@ -524,10 +543,17 @@ async function exportImages(){
 async function cachePreview(){
   const gid = $('mGroup').value;
   const d = await api('/api/cache/preview?group_id='+gid);
-  $('cStats').textContent = `${curGroup ? curGroup.display_name : '全部会话'}：可清理 ${d.count} 个文件，${bytes(d.bytes)}；微信${d.wechat_running?'正在运行':'未运行'}`;
+  const box = $('cStats');
+  box.textContent = `${curGroup ? curGroup.display_name : '全部会话'}：可清理 ${d.count} 个文件，${bytes(d.bytes)}；微信${d.wechat_running?'正在运行':'未运行'}`;
+  if (d.items && d.items.length){
+    const existing = box.nextElementSibling;
+    if (existing && existing.classList && existing.classList.contains('cache-file-list')) existing.remove();
+    const rows = d.items.slice(0, 50).map(i=>`<tr><td class="small">${esc(i.path)}</td><td class="num small">${bytes(i.size)}</td></tr>`).join('');
+    box.insertAdjacentHTML('afterend', '<details class="cache-file-list" style="margin-top:6px"><summary class="small muted">查看文件列表（前50个）</summary><table style="margin-top:6px"><thead><tr><th>路径</th><th class="num">大小</th></tr></thead><tbody>'+rows+'</tbody></table></details>');
+  }
 }
 async function cacheClean(){
-  if(!confirm('清理会先把文件移入隔离区，且需要微信已退出。继续？')) return;
+  if(!await confirmModal('清理会先把文件移入隔离区，且需要微信已退出。继续？')) return;
   const gid = $('mGroup').value;
   const body = {group_id: gid ? Number(gid) : null, include_global: $('cGlobal').checked, dry_run:false};
   try{
@@ -539,7 +565,7 @@ async function cacheClean(){
 
 /* ================= 6. 隔离区 ================= */
 async function purge(force){
-  if(force && !confirm('立即永久删除隔离区全部文件？不可恢复。')) return;
+  if(force && !await confirmModal('立即永久删除隔离区全部文件？不可恢复。', {danger:true, okText:'永久删除'})) return;
   try{ const r = await api('/api/quarantine/purge', {method:'POST', body:{force}}); toast('已删除 '+(r.purged||0)+' 项'); location.reload(); }
   catch(e){ toast(e.message); }
 }
@@ -608,7 +634,7 @@ async function hardDelete(){
   if (d.wechat_running) return toast('请先完全退出微信（含托盘）后再试');
   if (!d.allow_hard_delete) return toast('请先到「设置」打开「允许彻底删除」开关');
   const m = d.media || {};
-  if (!confirm(`即将彻底删除会话「${name}」：\n本机媒体 ${m.count||0} 个（${bytes(m.bytes||0)}）\n入库消息 ${d.messages||0} 条\n\n会先强制备份到：\n${target}\n\n此操作不可恢复，确认继续？`)) return;
+  if (!await confirmModal(`即将彻底删除会话「${name}」：\n本机媒体 ${m.count||0} 个（${bytes(m.bytes||0)}）\n入库消息 ${d.messages||0} 条\n\n会先强制备份到：\n${target}\n\n此操作不可恢复，确认继续？`, {danger:true, okText:'彻底删除'})) return;
   const body = {group_id: Number(curGroup.id), confirm_name: name, target_dir: target};
   try{
     const r = await api('/api/hard-delete', {method:'POST', body});

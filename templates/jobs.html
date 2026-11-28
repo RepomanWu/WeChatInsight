@@ -6,15 +6,38 @@
 </div>
 
 <div class="sec">
+  <div class="row" style="gap:8px;margin-bottom:10px;align-items:flex-end">
+    <div style="width:140px"><label>类型</label>
+      <select id="jobKindFilter" onchange="onFilterChange()">
+        <option value="">全部</option>
+        <option value="sync">同步</option>
+        <option value="backup">备份</option>
+        <option value="cache_clean">清理</option>
+        <option value="hard_delete">删除</option>
+        <option value="image_export">导出</option>
+      </select>
+    </div>
+    <div style="width:140px"><label>状态</label>
+      <select id="jobStateFilter" onchange="onFilterChange()">
+        <option value="">全部</option>
+        <option value="queued">queued</option>
+        <option value="running">running</option>
+        <option value="completed">completed</option>
+        <option value="failed">failed</option>
+      </select>
+    </div>
+    <span class="small muted" id="jobFilterCount">共 {{ total }} 个任务</span>
+  </div>
   {% if jobs %}
+  <div class="datascroll">
   <table>
     <thead><tr><th style="width:92px">任务</th><th style="width:88px">类型</th><th style="width:70px">状态</th><th style="width:230px">进度</th><th>信息</th><th style="width:128px">创建时间</th><th style="width:132px"></th></tr></thead>
-    <tbody>
+    <tbody id="jobTbody">
     {% for j in jobs %}
-      <tr>
+      <tr data-id="{{ j.id }}">
         <td class="small muted">{{ j.id }}</td>
         <td class="small">{{ {'sync':'同步消息','sync_all':'同步消息','backup':'备份','cache_clean':'缓存清理','image_export':'图片导出','hard_delete':'彻底删除','report':'生成报告','schedule_run':'定时任务','image_key':'图片密钥'}.get(j.kind, j.kind) }}</td>
-        <td><span class="tag {{ 'ok' if j.state=='completed' else ('bad' if j.state=='failed' else 'warn') }}">{{ j.state }}</span></td>
+        <td><span class="tag {{ 'ok' if j.state=='completed' else ('bad' if j.state=='failed' else (j.state)) }}">{{ j.state }}</span></td>
         <td class="small muted" title="{{ j.progress_text or '' }}" style="max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ j.progress_text or '—' }}</td>
         <td class="small muted" style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{{ j.message or '' }}">{{ (j.message or '')[:160] or '—' }}</td>
         <td class="small muted">{{ j.created_at | ts }}</td>
@@ -23,6 +46,7 @@
     {% endfor %}
     </tbody>
   </table>
+  </div>
   {% if pages > 1 %}
   <div class="row" style="justify-content:flex-end;margin-top:12px">
     <button class="btn small" data-nolock="1" {{ 'disabled' if page <= 1 }} onclick="location.href='?page={{ page - 1 }}'">上一页</button>
@@ -30,7 +54,7 @@
     <button class="btn small" data-nolock="1" {{ 'disabled' if page >= pages }} onclick="location.href='?page={{ page + 1 }}'">下一页</button>
   </div>
   {% endif %}
-  {% else %}<div class="empty">还没有任务</div>{% endif %}
+  {% else %}<div class="empty-state"><div class="es-icon">∅</div><div class="es-text">还没有任务</div></div>{% endif %}
 </div>
 
 <div class="modal-bg" id="jobModal">
@@ -57,32 +81,101 @@ function fmtTs(v){
 }
 async function jobDetail(id){
   try{
-    const j = await api('/api/jobs/' + id);
-    const p = j.progress || {};
-    document.getElementById('jmTitle').textContent = (KIND_LABEL[j.kind] || j.kind) + ' · ' + id;
-    let meta = '状态 ' + j.state + ' · 创建 ' + fmtTs(j.created_at);
-    if (j.started_at) meta += ' · 耗时 ' + (j.ended_at ? Math.max(0, Math.round(j.ended_at - j.started_at)) + ' 秒' : '进行中');
-    document.getElementById('jmMeta').textContent = meta;
-    const box = document.getElementById('jmSteps');
-    const steps = Array.isArray(p.steps) ? p.steps : [];
-    if (!steps.length){
-      box.innerHTML = '<div class="small muted">该任务没有步骤记录</div>';
-    } else {
-      box.innerHTML = steps.map((s, i) => {
-        const st = s.state || 'pending';
-        const sec = s.seconds ? s.seconds + 's' : '';
-        const detail = s.detail ? `<div class="jdetail">${esc(s.detail)}</div>` : '';
-        return `<div class="jstep ${st}"><span class="dot">${STEP_ICON[st] || '○'}</span><div><div class="jname">${i + 1}. ${esc(s.label || '')}</div>${detail}</div><span class="jsec">${sec}</span></div>`;
-      }).join('');
-    }
-    document.getElementById('jmMsg').textContent = j.message || '';
+    await renderJobDetail(id);
     openModal('jobModal');
+    // 运行中/排队中：每 2s 轮询更新弹窗内容，完成/失败后停止
+    if (detailTimer) { clearInterval(detailTimer); detailTimer = null; }
+    const poll = async () => {
+      try{
+        const j = await api('/api/jobs/' + id);
+        if (j.state === 'completed' || j.state === 'failed'){
+          if (detailTimer) { clearInterval(detailTimer); detailTimer = null; }
+        }
+        await renderJobDetail(id);
+      }catch(e){}
+    };
+    detailTimer = setInterval(poll, 2000);
   }catch(e){ toast(e.message); }
 }
+let detailTimer = null;
+async function renderJobDetail(id){
+  const j = await api('/api/jobs/' + id);
+  const p = j.progress || {};
+  document.getElementById('jmTitle').textContent = (KIND_LABEL[j.kind] || j.kind) + ' · ' + id;
+  let meta = '状态 ' + j.state + ' · 创建 ' + fmtTs(j.created_at);
+  if (j.started_at) meta += ' · 耗时 ' + (j.ended_at ? Math.max(0, Math.round(j.ended_at - j.started_at)) + ' 秒' : '进行中');
+  document.getElementById('jmMeta').textContent = meta;
+  const box = document.getElementById('jmSteps');
+  const steps = Array.isArray(p.steps) ? p.steps : [];
+  if (!steps.length){
+    box.innerHTML = '<div class="small muted">该任务没有步骤记录</div>';
+  } else {
+    box.innerHTML = steps.map((s, i) => {
+      const st = s.state || 'pending';
+      const sec = s.seconds ? s.seconds + 's' : '';
+      const detail = s.detail ? `<div class="jdetail">${esc(s.detail)}</div>` : '';
+      return `<div class="jstep ${st}"><span class="dot">${STEP_ICON[st] || '○'}</span><div><div class="jname">${i + 1}. ${esc(s.label || '')}</div>${detail}</div><span class="jsec">${sec}</span></div>`;
+    }).join('');
+  }
+  document.getElementById('jmMsg').textContent = j.message || '';
+}
 async function cancel(id){
-  try{ await api('/api/jobs/'+id+'/cancel', {method:'POST', body:{}}); toast('已请求取消'); setTimeout(()=>location.reload(),800); }
+  try{ await api('/api/jobs/'+id+'/cancel', {method:'POST', body:{}}); toast('已请求取消'); refreshJobs(); }
   catch(e){ toast(e.message); }
 }
-setTimeout(()=>{ if(document.querySelector('.tag.warn')) location.reload(); }, 5000);
+
+/* ---------- 任务筛选 ---------- */
+function onFilterChange(){ refreshJobs(); }
+
+/* ---------- 表格行 HTML 渲染（与 Jinja 循环保持一致） ---------- */
+function jobRow(j){
+  const stateClass = j.state === 'completed' ? 'ok' : (j.state === 'failed' ? 'bad' : j.state);
+  const kindLabel = KIND_LABEL[j.kind] || j.kind;
+  const progText = esc(j.progress_text || '—');
+  const msgText = esc((j.message || '').slice(0,160) || '—');
+  const created = fmtTs(j.created_at);
+  const cancelBtn = (j.state === 'queued' || j.state === 'running')
+    ? `<button class="btn small" data-nolock="1" onclick="cancel('${j.id}')" style="margin-left:4px">取消</button>` : '';
+  return `<tr data-id="${j.id}">
+    <td class="small muted">${esc(j.id)}</td>
+    <td class="small">${esc(kindLabel)}</td>
+    <td><span class="tag ${stateClass}">${esc(j.state)}</span></td>
+    <td class="small muted" title="${esc(j.progress_text||'')}" style="max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${progText}</td>
+    <td class="small muted" style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.message||'')}">${msgText}</td>
+    <td class="small muted">${created}</td>
+    <td style="white-space:nowrap"><button class="btn small" data-nolock="1" onclick="jobDetail('${j.id}')">详情</button>${cancelBtn}</td>
+  </tr>`;
+}
+
+/* ---------- AJAX 局部刷新 ---------- */
+let pollTimer = null;
+async function refreshJobs(){
+  const kind = document.getElementById('jobKindFilter').value;
+  const state = document.getElementById('jobStateFilter').value;
+  const params = new URLSearchParams({per_page:'20', page:'1'});
+  if (kind) params.set('kind', kind);
+  if (state) params.set('state', state);
+  try{
+    const d = await api('/api/jobs?' + params.toString());
+    const tbody = document.getElementById('jobTbody');
+    const cntEl = document.getElementById('jobFilterCount');
+    const jobs = d.jobs || [];
+    if (cntEl) cntEl.textContent = '共 ' + (d.total != null ? d.total : jobs.length) + ' 个任务';
+    if (!jobs.length){
+      tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><div class="es-icon">∅</div><div class="es-text">没有匹配的任务</div></div></td></tr>';
+    } else {
+      tbody.innerHTML = jobs.map(jobRow).join('');
+    }
+    // 有 queued/running 时持续轮询，否则停止
+    const hasActive = jobs.some(j => j.state === 'queued' || j.state === 'running');
+    if (hasActive && !pollTimer){
+      pollTimer = setInterval(()=>refreshJobs(), 4000);
+    } else if (!hasActive && pollTimer){
+      clearInterval(pollTimer); pollTimer = null;
+    }
+  }catch(e){}
+}
+// 初始：若页面已有 queued/running 任务则启动轮询
+if (document.querySelector('.tag.queued, .tag.running')) refreshJobs();
 </script>
 {% endblock %}

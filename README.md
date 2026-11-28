@@ -139,9 +139,31 @@ notepad config.json
 
 ## 启动与开机自启
 
-### 前台启动（调试用）
+### 后台静默启动（推荐）
 
-双击 `start.bat`，或：
+双击 `start_silent.vbs`（或 `start.bat`）：无黑窗口，服务在后台运行，启动完成后自动打开 <http://127.0.0.1:8760>。
+
+命令行等价写法：
+
+```powershell
+wscript scripts\run_hidden.vbs          # 后台启动，不开浏览器
+wscript scripts\run_hidden.vbs open     # 后台启动并等端口就绪后打开浏览器
+```
+
+- 已在运行时不重复启动，直接复用现有实例
+- 每次启动在 `data\app.log` 写一行 `[时间] ---- start ----`，便于定位
+- 日志超过 5 MB 自动轮转为 `data\app.log.1`，不会无限增长
+- 日志按 UTF-8 写入，中文/表情不会导致进程报错
+
+停止后台服务：
+
+```powershell
+wscript scripts\stop_hidden.vbs   # 或双击 stop_silent.vbs
+```
+
+只结束本目录 `.venv` 下运行 `app.py` 的进程，不影响其他 Python 程序。
+
+### 前台启动（调试用）
 
 ```powershell
 .\.venv\Scripts\python.exe app.py
@@ -149,9 +171,9 @@ notepad config.json
 
 浏览器访问 <http://127.0.0.1:8760>。同一时间只能运行一个实例。
 
-### 后台自启（推荐）
+### 开机自启（推荐）
 
-关闭黑窗口会导致服务停止。用脚本注册一个「登录后自动后台启动」的计划任务，无黑窗口、日志落盘：
+不想每次开机手动点，可注册一个「登录后自动后台启动」的计划任务，无黑窗口、日志落盘：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install_autostart.ps1
@@ -335,9 +357,12 @@ WeChatInsight/
 ├─ mcp_server.py           # MCP（stdio）服务
 ├─ export_feishu.py        # 报告导入飞书文档
 ├─ config.example.json     # 配置模板（复制为 config.json）
-├─ start.bat               # 前台启动
+├─ start_silent.vbs        # 一键后台启动（无窗口，自动开浏览器）
+├─ stop_silent.vbs         # 一键停止后台服务
+├─ start.bat               # 同上（批处理入口）
 ├─ scripts/
-│  ├─ run_hidden.vbs       # 隐藏窗口启动
+│  ├─ run_hidden.vbs       # 隐藏窗口启动（支持 open 参数、日志轮转）
+│  ├─ stop_hidden.vbs      # 按虚拟环境路径精确停止进程
 │  ├─ install_autostart.ps1
 │  └─ uninstall_autostart.ps1
 ├─ core/                   # 配置路径、SQLite 访问、步骤化进度

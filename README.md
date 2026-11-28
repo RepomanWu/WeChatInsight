@@ -113,7 +113,7 @@ WeChatInsight 是一个**完全本地运行**的 Windows 桌面级 Web 工具（
 ## 安装
 
 ```powershell
-git clone <your-repo-url> D:\Tools\WeChatInsight
+git clone https://github.com/RepomanWu/WeChatInsight.git D:\Tools\WeChatInsight
 cd D:\Tools\WeChatInsight
 
 # 创建虚拟环境并安装依赖

@@ -111,8 +111,12 @@ def chat_detail(gid):
         abort(404)
     topics = appdb.query("SELECT * FROM topics WHERE group_id=? ORDER BY id", (gid,))
     focus = appdb.query("SELECT * FROM focus_senders WHERE group_id=? ORDER BY id", (gid,))
+    # 该会话最早/最晚一条消息的时间，供「生成总结」在「全部」模式下自动确定报告区间
+    span = appdb.query_one("SELECT MIN(create_time) AS first_ts, MAX(create_time) AS last_ts FROM messages WHERE group_id=?",
+                           (gid,)) or {}
     return render_template("chat_detail.html", group=group, topics=topics, focus=focus,
-                           senders=search.list_senders(gid))
+                           senders=search.list_senders(gid),
+                           first_ts=span.get("first_ts"), last_ts=span.get("last_ts"))
 
 
 def _grouped_options():
@@ -611,16 +615,26 @@ def api_topic_delete(tid):
 def api_report_generate():
     data = request.get_json(force=True)
     gid = int(data["group_id"])
-    # 报告必须有明确的起止时间；前端「全部」模式没有起止，这里返回可读错误而非 500
-    if data.get("start_ts") is None or data.get("end_ts") is None:
-        return jsonify({"error": "生成报告需要明确的时间范围，请先选择近7天/本月/自定义等有时间起止的范围"}), 400
-    start = int(data["start_ts"])
-    end = int(data["end_ts"])
+    # 「全部」模式没有明确起止：自动从该会话最早一条消息开始，到现在为止
+    if data.get("start_ts") is None:
+        row = appdb.query_one("SELECT MIN(create_time) AS t FROM messages WHERE group_id=?", (gid,))
+        if not row or not row["t"]:
+            return jsonify({"error": "该会话还没有入库消息，无法生成报告"}), 400
+        start = int(row["t"])
+    else:
+        start = int(data["start_ts"])
+    end = int(data["end_ts"]) if data.get("end_ts") is not None else appdb.now()
     if end <= start:
         return jsonify({"error": "结束时间必须晚于开始时间"}), 400
     period = data.get("period_type", "week")
-    result = digest.generate_report(gid, start, end, period, data.get("topic_ids"),
-                                    bool(data.get("use_llm", True)), data.get("title"))
+    try:
+        result = digest.generate_report(gid, start, end, period, data.get("topic_ids"),
+                                       bool(data.get("use_llm", True)), data.get("title"))
+    except sqlite3.OperationalError as e:
+        # 通常是后台任务（同步/备份/删除）正在写库，等它跑完再试
+        if "locked" in str(e).lower():
+            return jsonify({"error": "后台有任务正在写数据库，请等任务中心里的任务跑完再生成"}), 409
+        raise
     return jsonify(result)
 
 

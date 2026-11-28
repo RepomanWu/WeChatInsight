@@ -112,8 +112,8 @@
     <div class="mh"><h3>生成总结报告</h3><span class="x" onclick="closeModal('reportModal')">×</span></div>
     <div class="mb">
       <div class="small" style="margin-bottom:12px;padding:10px 12px;border-radius:9px;background:var(--pri-soft);color:var(--ink)">
-        报告区间取自上方时间选择器：<b id="reportRangeLabel">—</b>
-        <span class="small muted" style="display:block;margin-top:2px">需要明确起止；「全部」模式请先改为近7天 / 本月 / 自定义</span>
+        报告区间：<b id="reportRangeLabel">—</b>
+        <span class="small muted" id="reportRangeHint" style="display:block;margin-top:2px">报告区间取自上方时间选择器</span>
       </div>
       <div class="row">
         <div style="flex:1"><label>粒度</label><select id="period"><option value="month">按月</option><option value="week">按周</option><option value="day">按天</option></select></div>
@@ -132,6 +132,8 @@
 {% block scripts %}
 <script>
 const GID = {{ group.id }};
+// 该会话最早一条消息的时间戳；「全部」模式下生成报告从这里开始到现在
+const FIRST_TS = {{ (first_ts or 0)|int }} || null;
 let offset = 0, lastTotal = 0, pageSize = 100;
 let timeSeg = initTimeSeg('timeSeg', {
   onChange: r => { load(0); },
@@ -230,24 +232,31 @@ async function showContext(shard, localId){
 function openReportModal(){
   const r = timeSeg.getRange();
   const lbl = document.getElementById('reportRangeLabel');
+  const hint = document.getElementById('reportRangeHint');
+  const f = ts => { const d = new Date(ts * 1000); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
   if (r.start == null){
-    lbl.textContent = '未选择时间范围（当前为「全部」）';
-    lbl.style.color = 'var(--danger)';
+    // 「全部」：自动从会话最早一条消息总结到现在
+    if (FIRST_TS){
+      const days = Math.max(1, Math.round((Date.now()/1000 - FIRST_TS) / 86400));
+      lbl.textContent = `${f(FIRST_TS)} ~ 今天（从会话开始，约 ${days} 天）`;
+      lbl.style.color = '';
+      hint.textContent = days > 400 ? '跨度较大，建议把粒度选为「按月」，生成会需要一些时间' : '自动覆盖该会话全部历史消息';
+    } else {
+      lbl.textContent = '该会话还没有消息';
+      lbl.style.color = 'var(--danger)';
+      hint.textContent = '先同步消息再生成报告';
+    }
   } else {
-    const f = ts => { const d = new Date(ts * 1000); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
-    const endTs = r.end - 86400; // end 是次日 0 点，显示时回退一天
-    lbl.textContent = f(r.start) + ' ~ ' + f(endTs) + '（' + r.label + '）';
+    // initTimeSeg 的 end 是当天 23:59:59，直接格式化即为区间最后一天
+    lbl.textContent = f(r.start) + ' ~ ' + f(r.end) + '（' + r.label + '）';
     lbl.style.color = '';
+    hint.textContent = '报告区间取自上方时间选择器';
   }
   openModal('reportModal');
 }
 async function generateReport(){
   const r = timeSeg.getRange();
-  // 报告必须有明确的起止日期；「全部」模式没有起止，提示用户先选范围
-  if (r.start == null || r.end == null){
-    toast('生成报告需要明确的时间范围，请先把上方时间选为「近7天 / 本月 / 自定义」等', 7000);
-    return;
-  }
+  // 「全部」模式 start/end 为空：交给后端自动取会话最早消息到现在
   const body = {
     group_id: GID,
     start_ts: r.start,
@@ -256,12 +265,12 @@ async function generateReport(){
     use_llm: document.getElementById('useLlm').checked,
     topic_ids: document.getElementById('reportTopic').value ? [Number(document.getElementById('reportTopic').value)] : null
   };
-  const btn = document.getElementById('genBtn'); btn.disabled = true; btn.textContent = '生成中…';
+  const btn = document.getElementById('genBtn'); btn.disabled = true; btn.textContent = '生成中…（跨度大时需要一会）';
   try {
     const r2 = await api('/api/reports/generate', {method:'POST', body});
     toast('报告已生成');
     location.href = '/reports/' + r2.id;
-  } catch(e){ toast(e.message); btn.disabled = false; btn.textContent = '生成'; }
+  } catch(e){ toast(e.message, 7000); btn.disabled = false; btn.textContent = '生成'; }
 }
 load(0);
 </script>

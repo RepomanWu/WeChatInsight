@@ -436,7 +436,9 @@ def build_digest(group_id, start_ts, end_ts, period_type="week", topic_ids=None,
     type_list = [{"name": n, "count": c} for n, c in types.most_common()]
     hour_list = [{"hour": h, "count": hours.get(h, 0)} for h in range(24)]
     start_label = datetime.fromtimestamp(start_ts).strftime("%Y-%m-%d")
-    end_label = (datetime.fromtimestamp(end_ts) - timedelta(days=1)).strftime("%Y-%m-%d")
+    # end_ts 可能是「次日 0 点」（旧语义）或「当天 23:59:59」（新分段控件），
+    # 回退 1 秒保证落在区间内，两种语义都能得到正确的最后一天。
+    end_label = datetime.fromtimestamp(end_ts - 1).strftime("%Y-%m-%d")
 
     topic_text = "、".join(f"{t['name']}({t['count']})" for t in topics if t["count"]) or "未设置主题"
     tech_text = "、".join(f"{t['name']}({t['count']})" for t in tech_list[:6]) or "无明显技术热点"

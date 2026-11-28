@@ -462,7 +462,7 @@ def _cleanup_empty_files(root):
 def export_group_images(group_id, start_ts, end_ts, target_dir, progress=None, cancel=None):
     from core import appdb
     from core.progress import StepTracker
-    from wechat import media_index
+    from wechat import bridge, media_index
 
     tr = StepTracker(progress, [
         ("scan", "扫描待导出图片"),
@@ -484,8 +484,8 @@ def export_group_images(group_id, start_ts, end_ts, target_dir, progress=None, c
     if not items:
         tr.finish(stats=stats)
         return stats
-    row = appdb.query_one("SELECT display_name FROM groups WHERE id=?", (group_id,))
-    sub = _safe(row["display_name"] if row else group_id)
+    row = appdb.query_one("SELECT * FROM groups WHERE id=?", (group_id,))
+    sub = bridge.backup_folder(row) if row else _safe(str(group_id))
     root = os.path.join(target_dir, sub)
 
     tr.begin("key")

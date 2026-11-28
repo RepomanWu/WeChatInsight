@@ -34,7 +34,8 @@ def ensure_group(wxid, display_name=None, chat_type=None, tables=None):
     return appdb.query_one("SELECT * FROM groups WHERE username=?", (wxid,))
 
 
-def list_groups():
+def list_groups(order="name"):
+    """已纳管会话列表。order="name" 按名称 A-Z（下拉/选择器用）；"added" 按加入时间倒序。"""
     rows = appdb.query("SELECT * FROM groups ORDER BY added_at DESC")
     for r in rows:
         stat = appdb.query_one(
@@ -46,7 +47,20 @@ def list_groups():
             # 旧数据没有记录同步时间时，用该会话各分片最后一次增量位点更新时间兜底
             st = appdb.query_one("SELECT MAX(updated_at) AS t FROM sync_state WHERE group_id=?", (r["id"],))
             r["last_sync_at"] = (st or {}).get("t")
-    return rows
+        r["type_label"] = bridge.chat_type_label(r.get("chat_type"))
+        r["type_dir"] = bridge.chat_type_dir(r.get("chat_type"))
+    return bridge.sort_groups(rows, by="type" if order == "type" else ("added" if order == "added" else "name"))
+
+
+def group_options(with_all=True):
+    """给下拉用的精简会话列表：按「群聊 / 私聊 / 客服 / 公众号」分组，组内 A-Z。"""
+    out = []
+    if with_all:
+        out.append({"id": "", "display_name": "全部会话", "chat_type": "_all", "type_label": "全部"})
+    for g in list_groups(order="type"):
+        out.append({"id": g["id"], "display_name": g["display_name"], "username": g["username"],
+                    "chat_type": g["chat_type"], "type_label": g["type_label"], "n": g.get("n") or 0})
+    return out
 
 
 def available_groups():

@@ -8,7 +8,9 @@
     <div style="width:320px"><label>选择会话</label>
       <select onchange="location.href='/topics?group_id='+encodeURIComponent(this.value)">
         <option value="all" {{ 'selected' if show_all }}>全部会话</option>
-        {% for g in groups %}<option value="{{ g.id }}" {{ 'selected' if g.id == group_id }}>{{ g.display_name }}</option>{% endfor %}
+        {% for t, items in grouped_groups %}<optgroup label="{{ t }}（{{ items|length }}）">
+        {% for g in items %}<option value="{{ g.id }}" {{ 'selected' if g.id == group_id }}>{{ g.display_name }}</option>{% endfor %}
+        </optgroup>{% endfor %}
       </select>
     </div>
   </div>

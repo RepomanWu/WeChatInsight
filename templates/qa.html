@@ -13,7 +13,9 @@
     <div style="width:340px"><label>会话</label>
       <select id="group">
         <option value="">全部会话</option>
-        {% for g in groups %}<option value="{{ g.id }}">{{ g.display_name }}</option>{% endfor %}
+        {% for t, items in grouped_groups %}<optgroup label="{{ t }}（{{ items|length }}）">
+        {% for g in items %}<option value="{{ g.id }}">{{ g.display_name }}</option>{% endfor %}
+        </optgroup>{% endfor %}
       </select>
     </div>
     <label class="chk"><input type="checkbox" id="useLlm" {{ 'checked' if llm_ready else '' }}> 用大模型作答</label>

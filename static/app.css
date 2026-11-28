@@ -328,3 +328,58 @@ button.is-locked{opacity:.6!important;cursor:progress!important;pointer-events:n
 .ssel-empty{padding:12px 10px;color:var(--muted);font-size:12.5px;text-align:center}
 @keyframes sselIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
 @keyframes sselInUp{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* ============ 当前会话上下文条（媒体与备份页） ============ */
+.ctx-bar{
+  position:sticky;top:12px;z-index:30;
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  background:linear-gradient(135deg,#ffffff,#f6f8ff);
+  border:1px solid #dfe7ff;border-radius:14px;padding:12px 16px;margin-bottom:6px;
+  box-shadow:0 10px 30px -18px rgba(30,50,120,.45);
+}
+.ctx-bar .ctx-chat{display:flex;align-items:center;gap:10px;min-width:0}
+.ctx-bar .ctx-avatar{
+  width:34px;height:34px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;
+  font-size:15px;font-weight:800;color:#fff;background:linear-gradient(135deg,var(--pri),var(--pri-2));
+  box-shadow:0 6px 14px -6px rgba(59,92,240,.8);
+}
+.ctx-bar .ctx-name{font-size:14.5px;font-weight:750;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px}
+.ctx-bar .ctx-meta{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.ctx-bar .ctx-spacer{flex:1}
+.ctx-bar .ctx-target{font-size:11.5px;color:var(--muted);font-family:ui-monospace,Consolas,monospace;
+  max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
+
+/* 时间快捷分段控件 */
+.seg{display:inline-flex;background:#eef2f8;border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
+.seg button{
+  border:none;background:transparent;border-radius:8px;padding:6px 12px;font-size:12.5px;font-weight:600;
+  color:var(--muted);cursor:pointer;font-family:inherit;transition:background .15s,color .15s,box-shadow .15s;
+}
+.seg button:hover{color:var(--ink)}
+.seg button.on{background:#fff;color:var(--pri);box-shadow:0 2px 8px rgba(15,23,42,.12)}
+.seg .seg-dates{display:flex;gap:6px;align-items:center}
+.seg .seg-dates input{width:128px;padding:5px 8px;font-size:12px;border-radius:8px;border:1px solid #d3dbe8}
+.seg .seg-dates input:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3px var(--pri-soft)}
+
+/* 会话分组下拉：按类型分组 + A-Z，optgroup 样式 */
+.ssel-panel .ssel-group{padding:6px 10px 2px;font-size:10.5px;letter-spacing:.12em;color:#8a97ab;font-weight:800;text-transform:none}
+.ssel-panel .ssel-group + .ssel-opt{margin-top:2px}
+
+/* 确认清单（危险操作） */
+.confirm-list{display:flex;flex-direction:column;gap:8px;margin:10px 0;padding:12px 14px;border-radius:12px;
+  background:rgba(220,50,50,.06);border:1px solid rgba(192,54,44,.25)}
+.confirm-list label{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--ink);margin:0;cursor:pointer;line-height:1.5}
+.confirm-list input[type=checkbox]{margin-top:2px;flex:none}
+.confirm-list label.confirmed{color:var(--ok)}
+.pill-btn{
+  border:1px dashed #b9c6dd;background:#f6f8fd;color:var(--pri);border-radius:999px;padding:3px 10px;
+  font-size:11.5px;font-weight:600;cursor:pointer;font-family:inherit;transition:all .15s}
+.pill-btn:hover{background:var(--pri-soft);border-color:var(--pri)}
+.pill-btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* 备份历史：类型徽标 */
+.type-badge{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px}
+.type-badge.group{background:#e9eeff;color:#3b5cf0}
+.type-badge.private{background:#e3f5ee;color:#0f8a63}
+.type-badge.service{background:#fbf1df;color:#a9701c}
+.type-badge.official{background:#f1ecfb;color:#7c5cd6}

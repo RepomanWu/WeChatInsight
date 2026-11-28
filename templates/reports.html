@@ -13,7 +13,9 @@
     <div style="flex:1;min-width:220px"><label>搜索</label><input type="text" name="q" value="{{ q }}" placeholder="标题、摘要、主题"></div>
     <div style="width:300px"><label>群组</label>
       <select name="group_id"><option value="">全部</option>
-        {% for g in groups %}<option value="{{ g.id }}" {{ 'selected' if request.args.get('group_id')|int == g.id }}>{{ g.display_name }}</option>{% endfor %}
+        {% for t, items in grouped_groups %}<optgroup label="{{ t }}（{{ items|length }}）">
+        {% for g in items %}<option value="{{ g.id }}" {{ 'selected' if request.args.get('group_id')|int == g.id }}>{{ g.display_name }}</option>{% endfor %}
+        </optgroup>{% endfor %}
       </select>
     </div>
     <div style="width:120px"><label>粒度</label>

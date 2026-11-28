@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import unicodedata
 
 from core import paths
 
@@ -59,6 +60,68 @@ def classify_wxid(wxid):
     if not wxid or "@" in wxid or wxid in SPECIAL_USERNAMES:
         return "other"
     return "private"
+
+
+# 会话类型的中文名与备份根目录下的子目录名（备份文件按类型分开存放）
+CHAT_TYPE_LABEL = {"group": "群聊", "private": "私聊", "official": "公众号",
+                   "service": "客服", "other": "其他"}
+CHAT_TYPE_DIR = {"group": "群聊", "private": "私聊", "official": "公众号",
+                 "service": "客服", "other": "其他"}
+# 下拉/列表里的显示顺序：群聊在前，其次私聊、客服、公众号
+CHAT_TYPE_ORDER = {"group": 0, "private": 1, "service": 2, "official": 3}
+
+
+def chat_type_label(chat_type):
+    return CHAT_TYPE_LABEL.get(chat_type or "", chat_type or "其他")
+
+
+def chat_type_dir(chat_type):
+    return CHAT_TYPE_DIR.get(chat_type or "", "其他")
+
+
+def name_sort_key(name):
+    """会话名称的 A-Z 排序键。
+
+    中文按拼音首字母归到对应字母组（没有拼音数据时退化为 Unicode 码点，
+    仍能保证中文名稳定地排在英文名之后），这样英文/数字开头的名称不会被
+    “最近添加”的顺序打散。符号、emoji 开头的名称排在最后。
+    """
+    s = unicodedata.normalize("NFKC", str(name or "")).strip()
+    i = 0
+    while i < len(s) and not s[i].isalnum():
+        i += 1
+    head = s[i:i + 1]
+    if not head:
+        return (2, "", s)
+    if head.isdigit():
+        return (0, "0", s.lower())
+    if "a" <= head.lower() <= "z":
+        return (0, head.lower(), s.lower())
+    return (1, "", s.lower())
+
+
+def sort_groups(rows, by="name"):
+    """按名称 A-Z（默认）或类型优先给会话行排序；原地排序并返回。"""
+    if by == "type":
+        rows.sort(key=lambda r: (CHAT_TYPE_ORDER.get(r.get("chat_type"), 9), name_sort_key(r.get("display_name"))))
+    else:
+        rows.sort(key=lambda r: name_sort_key(r.get("display_name")))
+    return rows
+
+
+def backup_folder(group):
+    """某个会话在备份根目录下的子目录：<类型>/<名称>。
+
+    同名会话（例如两个人都叫「张伟」）slug 相同会写进同一个文件夹，互相覆盖，
+    所以重名时给 folder 加上 wxid 后缀区分。
+    """
+    from core import appdb
+    slug = group.get("slug") or ""
+    suffix = ""
+    if appdb.query_one("SELECT COUNT(*) AS n FROM groups WHERE slug=?", (slug,))["n"] > 1:
+        short = re.sub(r"[^0-9A-Za-z_-]+", "", group.get("username") or "")[-12:]
+        suffix = "-" + (short or str(group.get("id")))
+    return os.path.join(chat_type_dir(group.get("chat_type")), (slug + suffix) or "group")
 
 
 def list_chatrooms():

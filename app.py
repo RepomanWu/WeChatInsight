@@ -100,7 +100,8 @@ def dashboard():
 
 @app.route("/chats")
 def chats():
-    return render_template("chats.html", groups=ingest.list_groups(), available=ingest.available_groups()[:800])
+    return render_template("chats.html", groups=ingest.list_groups(order="added"),
+                           available=ingest.available_groups()[:800])
 
 
 @app.route("/chats/<int:gid>")
@@ -114,9 +115,20 @@ def chat_detail(gid):
                            senders=search.list_senders(gid))
 
 
+def _grouped_options():
+    """给下拉框用：按「群聊/私聊/客服/公众号」分组、组内 A-Z 的会话列表。"""
+    groups = ingest.list_groups(order="type")
+    grouped = {}
+    for g in groups:
+        grouped.setdefault(g["type_label"] or "其他", []).append(g)
+    ordered = [(t, grouped[t]) for t in ("群聊", "私聊", "客服", "公众号", "其他") if t in grouped]
+    ordered += [(t, items) for t, items in grouped.items() if t not in ("群聊", "私聊", "客服", "公众号")]
+    return groups, ordered
+
+
 @app.route("/topics")
 def topics_page():
-    groups = ingest.list_groups()
+    groups, grouped = _grouped_options()
     raw = request.args.get("group_id", "")
     show_all = raw == "all"
     if show_all:
@@ -131,7 +143,8 @@ def topics_page():
             "LEFT JOIN groups g ON g.id=t.group_id ORDER BY t.group_id, t.id")
     for t in topics:
         t["keywords"] = ", ".join(json.loads(t["keywords_json"]))
-    return render_template("topics.html", groups=groups, group_id=gid, topics=topics, show_all=show_all)
+    return render_template("topics.html", groups=groups, grouped_groups=grouped,
+                           group_id=gid, topics=topics, show_all=show_all)
 
 
 @app.route("/media")
@@ -140,8 +153,23 @@ def media_page():
     runs = backup.list_runs(20)
     for r in runs:
         r["stats_text"] = _run_stats_text(r.get("stats_json"))
-    return render_template("media.html", groups=ingest.list_groups(), cfg=paths.CFG,
-                           runs=runs,
+        # 历史行直接带出类型徽标与存放目录：优先用新批次 stats_json 里的字段，
+        # 旧批次没有就从 groups 表 join 出来的 chat_type/slug 兜底
+        try:
+            _st = json.loads(r.get("stats_json") or "{}")
+        except Exception:
+            _st = {}
+        r["type_label"] = _st.get("type_label") or bridge.chat_type_label(r.get("chat_type"))
+        r["folder"] = _st.get("folder") or (
+            (bridge.chat_type_dir(r.get("chat_type")) + "\\" + r.get("slug", "")) if r.get("slug") else "")
+        r["chat_type"] = (r.get("chat_type") or "")
+    groups, grouped = _grouped_options()
+    # 备份子目录预算：<备份根>/<类型>/<会话名>[.重名后缀]
+    folders = {str(g["id"]): bridge.backup_folder(g) for g in groups}
+    return render_template("media.html", grouped_groups=grouped,
+                           group_data=json.dumps(groups, ensure_ascii=False),
+                           folder_data=json.dumps(folders, ensure_ascii=False),
+                           cfg=paths.CFG, runs=runs,
                            quarantine_items=quarantine.list_quarantine(limit=200),
                            q_summary=q_summary)
 
@@ -161,7 +189,8 @@ def reports_page():
                                 since_ts=since, until_ts=until,
                                 offset=(page - 1) * per_page)
     base_qs = urlencode([(k, v) for k, v in request.args.items() if k != "page"])
-    return render_template("reports.html", groups=ingest.list_groups(), q=q,
+    groups, grouped = _grouped_options()
+    return render_template("reports.html", groups=groups, grouped_groups=grouped, q=q,
                            reports=rows, total=total, page=page, pages=pages,
                            per_page=per_page, base_qs=base_qs,
                            filters={"q": q, "group_id": gid, "period": period,
@@ -211,7 +240,16 @@ def _run_stats_text(raw):
         return str(d)
     labels = (("count", "发现"), ("verified", "成功"), ("skipped", "跳过"),
               ("failed", "失败"), ("deleted", "删除"), ("bytes", "字节"))
-    return " · ".join(f"{lbl} {d[k]}" for k, lbl in labels if d.get(k) is not None)
+    parts = []
+    if d.get("type_label"):
+        parts.append(d["type_label"])
+    if d.get("folder"):
+        parts.append("→ " + str(d["folder"]))
+    body = " · ".join(f"{lbl} {(_fmt_bytes(d[k]) if k == 'bytes' else d[k])}"
+                      for k, lbl in labels if d.get(k) is not None)
+    if body:
+        parts.append(body)
+    return "　".join(parts) or "—"
 
 
 _JOB_KEY_LABELS = (
@@ -300,7 +338,8 @@ def jobs_page():
 def qa_page():
     if not appdb.get_setting("qa_bot_token"):
         appdb.set_setting("qa_bot_token", secrets.token_hex(16))
-    return render_template("qa.html", groups=ingest.list_groups(),
+    groups, grouped = _grouped_options()
+    return render_template("qa.html", groups=groups, grouped_groups=grouped,
                            bot_token=appdb.get_setting("qa_bot_token"),
                            llm_ready=llm.available())
 
@@ -316,7 +355,9 @@ def api_health():
 
 @app.get("/api/groups")
 def api_groups():
-    return jsonify(ingest.list_groups())
+    """?order=type|name|added，默认按类型分组 + A-Z。"""
+    order = request.args.get("order", "type")
+    return jsonify(ingest.list_groups(order=order if order in ("type", "name", "added") else "type"))
 
 
 @app.post("/api/groups/add")

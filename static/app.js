@@ -153,15 +153,27 @@ function enhanceSelect(sel) {
     lastQ = q || '';
     const kw = lastQ.trim().toLowerCase();
     shown = [];
+    // 与 <select> 的 DOM 顺序一致：optgroup 在源码里的先后就是渲染顺序（服务端已按组+拼音排好）
     for (const o of sel.options) {
       if (!kw || o.text.toLowerCase().includes(kw) || String(o.value).toLowerCase().includes(kw)) shown.push(o);
     }
     if (active >= shown.length) active = shown.length - 1;
     if (!shown.length) { panel.innerHTML = '<div class="ssel-empty">没有匹配项</div>'; return; }
-    panel.innerHTML = shown.map((o, i) =>
-      `<div class="ssel-opt${o.value === sel.value ? ' on' : ''}${i === active ? ' act' : ''}" data-i="${i}" title="${esc(o.text)}">`
-      + `<span class="ssel-txt">${esc(o.text)}</span>${o.value === sel.value ? '<span class="ssel-tick">✓</span>' : ''}</div>`
-    ).join('');
+    let html = '', lastGroup = null, groupEmit = false;
+    // 首次渲染（未过滤）时输出分组标题；搜索时标题只在有命中项的组前出现
+    for (const o of shown) {
+      const og = o.parentNode && o.parentNode.tagName === 'OPTGROUP' ? o.parentNode : null;
+      if (kw ? (og && og !== lastGroup && shown.some(x => x.parentNode === og))
+             : (og && og !== lastGroup)) {
+        html += `<div class="ssel-group">${esc(og.label || '')}</div>`;
+        groupEmit = true;
+      }
+      if (!og) groupEmit = false;
+      lastGroup = og;
+      html += `<div class="ssel-opt${o.value === sel.value ? ' on' : ''}${o === shown[active] ? ' act' : ''}" data-i="${shown.indexOf(o)}" title="${esc(o.text)}">`
+        + `<span class="ssel-txt">${esc(o.text)}</span>${o.value === sel.value ? '<span class="ssel-tick">✓</span>' : ''}</div>`;
+    }
+    panel.innerHTML = html;
     panel.querySelector('.ssel-opt.act')?.scrollIntoView({ block: 'nearest' });
   }
   function place() {
@@ -222,6 +234,12 @@ function enhanceSelect(sel) {
     if (!el) return;
     e.preventDefault();
     pick(parseInt(el.dataset.i, 10));
+  });
+  panel.addEventListener('mousemove', e => {
+    const el = e.target.closest('.ssel-opt');
+    if (!el) return;
+    const i = parseInt(el.dataset.i, 10);
+    if (i !== active) { active = i; [...panel.querySelectorAll('.ssel-opt')].forEach(n => n.classList.toggle('act', parseInt(n.dataset.i, 10) === i)); }
   });
   sel.addEventListener('change', syncLabel);
 }

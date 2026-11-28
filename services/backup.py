@@ -65,13 +65,18 @@ def run_backup(job_id, params, progress=None, cancel_check=None):
     run_id = "b" + uuid.uuid4().hex[:10]
     appdb.execute(
         "INSERT INTO backup_runs(id, job_id, group_id, target_dir, cloud_dir, dry_run, stats_json, state, created_at) VALUES(?,?,?,?,?,?,?,?,?)",
-        (run_id, job_id, group_id, target, cloud, 1 if dry_run else 0, json.dumps(est, ensure_ascii=False), "running", appdb.now()),
+        (run_id, job_id, group_id, target, cloud, 1 if dry_run else 0,
+         json.dumps({**est, "folder": bridge.backup_folder(group), "type_label": bridge.chat_type_label(group.get("chat_type"))},
+                    ensure_ascii=False), "running", appdb.now()),
     )
 
     stats = {"discovered": len(items), "verified": 0, "skipped": 0, "failed": 0,
              "bytes": 0, "deleted": 0, "handed_off": 0, "dry_run": dry_run,
              "skipped_unpreviewable": 0}
     total = len(items)
+    # 备份目录：<备份根>/<类型：群聊|私聊|客服|公众号>/<会话名>/<YYYY-MM>/<images|files|videos>
+    folder = bridge.backup_folder(group)
+    cloud_folder = folder
 
     # 图片 .dat 需解密成可预览格式后再备份（不再复制原始 .dat）。
     # 提前准备密钥：命中缓存则直接用；否则仅当微信在运行时才尝试从内存提取，
@@ -122,8 +127,11 @@ def run_backup(job_id, params, progress=None, cancel_check=None):
                 tr.update(done=idx, total=total, stats=stats)
             continue
         try:
-            dest_dir = os.path.join(target, group["slug"], item["month"], item["kind"])
+            dest_dir = os.path.join(target, folder, item["month"], item["kind"])
             os.makedirs(dest_dir, exist_ok=True)
+            # 旧版本把所有会话平铺在备份根目录下；按新目录找不到时再看一眼旧位置，
+            # 命中就视为「已备份」，避免升级后把已经备份过的文件再复制一遍。
+            legacy_dir = os.path.join(target, group["slug"], item["month"], item["kind"])
             sha = quarantine.sha256_file(src)
             # 图片 .dat：解密为可直接预览的 jpg/png/gif/webp 再落盘，绝不保存原始 .dat
             if item.get("kind") == "image" and str(src).lower().endswith(".dat"):
@@ -145,11 +153,11 @@ def run_backup(job_id, params, progress=None, cancel_check=None):
                     continue
                 base_name = os.path.splitext(item["name"])[0]
                 dest = os.path.join(dest_dir, base_name + "." + ext)
+                if _same_image(dest, len(out)) or _same_image(os.path.join(legacy_dir, base_name + "." + ext), len(out)):
+                    stats["skipped"] += 1
+                    _add_item(run_id, item, "verified", dest, sha, "已存在")
+                    continue
                 if os.path.exists(dest):
-                    if os.path.getsize(dest) == len(out):
-                        stats["skipped"] += 1
-                        _add_item(run_id, item, "verified", dest, sha, "已存在")
-                        continue
                     dest = os.path.join(dest_dir, base_name + "." + sha[:8] + "." + ext)
                 part = dest + ".part"
                 with open(part, "wb") as fo:
@@ -161,7 +169,7 @@ def run_backup(job_id, params, progress=None, cancel_check=None):
                 stats["bytes"] += len(out)
                 cloud_path = ""
                 if cloud:
-                    cloud_path = handoff.handoff_file(dest, cloud, group["slug"], item["month"], item["kind"], os.path.basename(dest), sha)
+                    cloud_path = handoff.handoff_file(dest, cloud, cloud_folder, item["month"], item["kind"], os.path.basename(dest), sha)
                     stats["handed_off"] += 1
                 _add_item(run_id, item, "verified", dest, sha, "", cloud_path)
                 if idx % 5 == 0 or idx == total:
@@ -175,12 +183,17 @@ def run_backup(job_id, params, progress=None, cancel_check=None):
                     continue
                 base, ext = os.path.splitext(item["name"])
                 dest = os.path.join(dest_dir, f"{base}.{sha[:8]}{ext}")
+            elif _same_file(os.path.join(legacy_dir, item["name"]), item["size"], sha):
+                # 旧平铺目录里已有同一份文件：直接复用，不再复制
+                stats["skipped"] += 1
+                _add_item(run_id, item, "verified", os.path.join(legacy_dir, item["name"]), sha, "已存在（旧目录）")
+                continue
             _copy_verify(src, dest, sha)
             stats["verified"] += 1
             stats["bytes"] += item["size"]
             cloud_path = ""
             if cloud:
-                cloud_path = handoff.handoff_file(dest, cloud, group["slug"], item["month"], item["kind"], os.path.basename(dest), sha)
+                cloud_path = handoff.handoff_file(dest, cloud, cloud_folder, item["month"], item["kind"], os.path.basename(dest), sha)
                 stats["handed_off"] += 1
             _add_item(run_id, item, "verified", dest, sha, "", cloud_path)
         except Exception as e:
@@ -193,9 +206,9 @@ def run_backup(job_id, params, progress=None, cancel_check=None):
             done=total, total=total, stats=stats)
 
     if not dry_run:
-        # 清理因图片跳过/失败而留下的空目录（如 .../image）
+        # 清理因图片跳过/失败而留下的空目录（如 .../<类型>/<会话>/<月>/image）
         tr.begin("prune")
-        _prune_empty_dirs(os.path.join(target, group["slug"]))
+        _prune_empty_dirs(os.path.join(target, folder))
         tr.done()
     else:
         tr.skip("prune", "预演不清理")
@@ -238,6 +251,8 @@ def run_backup(job_id, params, progress=None, cancel_check=None):
         tr.skip("delete", "未启用删除本机媒体")
 
     state = "completed" if stats["failed"] == 0 else "partial"
+    stats["folder"] = folder
+    stats["type_label"] = bridge.chat_type_label(group.get("chat_type"))
     appdb.execute("UPDATE backup_runs SET stats_json=?, state=? WHERE id=?", (json.dumps(stats, ensure_ascii=False), state, run_id))
     tr.finish(stats=stats)
     return {"run_id": run_id, **stats}
@@ -252,6 +267,22 @@ def _prune_empty_dirs(root):
                 os.rmdir(dirpath)
         except OSError:
             pass
+
+
+def _same_file(path, size, sha):
+    """路径存在且大小、哈希都与源一致。"""
+    try:
+        return os.path.getsize(path) == size and quarantine.sha256_file(path) == sha
+    except OSError:
+        return False
+
+
+def _same_image(path, length):
+    """解密后的图片已存在且大小一致（图片无法用源 .dat 的哈希比对）。"""
+    try:
+        return os.path.getsize(path) == length
+    except OSError:
+        return False
 
 
 def _copy_verify(src, dest, sha):
@@ -283,7 +314,8 @@ def _add_item(run_id, item, status, dest, sha, error, cloud_path=""):
 
 def list_runs(limit=50):
     return appdb.query(
-        "SELECT r.*, g.display_name FROM backup_runs r LEFT JOIN groups g ON g.id=r.group_id ORDER BY r.created_at DESC LIMIT ?",
+        "SELECT r.*, g.display_name, g.chat_type, g.slug FROM backup_runs r "
+        "LEFT JOIN groups g ON g.id=r.group_id ORDER BY r.created_at DESC LIMIT ?",
         (limit,),
     )
 

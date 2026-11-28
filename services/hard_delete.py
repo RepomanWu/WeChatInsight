@@ -229,7 +229,7 @@ def run_hard_delete(job_id, params, progress=None, cancel_check=None):
     tr.done(f"媒体 {len(targets)} 个 · {stats['media_bytes']/1024**2:.1f} MB",
             media_total=len(targets), media_bytes=stats["media_bytes"], group=g["display_name"])
     run_id = "h" + uuid.uuid4().hex[:10]
-    backup_dir = os.path.join(os.path.abspath(target_dir), g["slug"], "hard-delete-" + run_id)
+    backup_dir = os.path.join(os.path.abspath(target_dir), bridge.backup_folder(g), "hard-delete-" + run_id)
 
     # ---- Step 1: 强制备份 + 逐个校验（全成功才继续，否则一个都不删） ----
     verified = []
@@ -313,7 +313,7 @@ def run_hard_delete(job_id, params, progress=None, cancel_check=None):
     if stats["delete_failed"] == 0:
         try:
             shutil.rmtree(backup_dir, ignore_errors=True)
-            _prune_empty_dirs(os.path.join(os.path.abspath(target_dir), g["slug"]))
+            _prune_empty_dirs(os.path.join(os.path.abspath(target_dir), bridge.backup_folder(g)))
             stats["backup_kept"] = False
         except Exception:
             stats["backup_kept"] = True

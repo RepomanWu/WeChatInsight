@@ -611,8 +611,13 @@ def api_topic_delete(tid):
 def api_report_generate():
     data = request.get_json(force=True)
     gid = int(data["group_id"])
+    # 报告必须有明确的起止时间；前端「全部」模式没有起止，这里返回可读错误而非 500
+    if data.get("start_ts") is None or data.get("end_ts") is None:
+        return jsonify({"error": "生成报告需要明确的时间范围，请先选择近7天/本月/自定义等有时间起止的范围"}), 400
     start = int(data["start_ts"])
     end = int(data["end_ts"])
+    if end <= start:
+        return jsonify({"error": "结束时间必须晚于开始时间"}), 400
     period = data.get("period_type", "week")
     result = digest.generate_report(gid, start, end, period, data.get("topic_ids"),
                                     bool(data.get("use_llm", True)), data.get("title"))

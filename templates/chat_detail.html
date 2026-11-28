@@ -8,7 +8,7 @@
   <div><h1>{{ group.display_name }}</h1><p class="small muted">{{ group.username }} · 已入库 {{ "{:,}".format(group.n or 0) }} 条</p></div>
   <div class="row">
     <a class="btn" href="/media">媒体备份</a>
-    <button class="btn pri" onclick="openModal('reportModal')">生成总结</button>
+    <button class="btn pri" onclick="openReportModal()">生成总结</button>
   </div>
 </div>
 
@@ -111,6 +111,10 @@
   <div class="modal" style="max-width:560px">
     <div class="mh"><h3>生成总结报告</h3><span class="x" onclick="closeModal('reportModal')">×</span></div>
     <div class="mb">
+      <div class="small" style="margin-bottom:12px;padding:10px 12px;border-radius:9px;background:var(--pri-soft);color:var(--ink)">
+        报告区间取自上方时间选择器：<b id="reportRangeLabel">—</b>
+        <span class="small muted" style="display:block;margin-top:2px">需要明确起止；「全部」模式请先改为近7天 / 本月 / 自定义</span>
+      </div>
       <div class="row">
         <div style="flex:1"><label>粒度</label><select id="period"><option value="month">按月</option><option value="week">按周</option><option value="day">按天</option></select></div>
         <div style="flex:1"><label>主题范围</label><select id="reportTopic"><option value="">全部主题</option>{% for t in topics %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></div>
@@ -223,9 +227,27 @@ async function showContext(shard, localId){
     openModal('contextModal');
   } catch(e){ toast(e.message); }
 }
-async function generateReport(){
-  const p = params();
+function openReportModal(){
   const r = timeSeg.getRange();
+  const lbl = document.getElementById('reportRangeLabel');
+  if (r.start == null){
+    lbl.textContent = '未选择时间范围（当前为「全部」）';
+    lbl.style.color = 'var(--danger)';
+  } else {
+    const f = ts => { const d = new Date(ts * 1000); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+    const endTs = r.end - 86400; // end 是次日 0 点，显示时回退一天
+    lbl.textContent = f(r.start) + ' ~ ' + f(endTs) + '（' + r.label + '）';
+    lbl.style.color = '';
+  }
+  openModal('reportModal');
+}
+async function generateReport(){
+  const r = timeSeg.getRange();
+  // 报告必须有明确的起止日期；「全部」模式没有起止，提示用户先选范围
+  if (r.start == null || r.end == null){
+    toast('生成报告需要明确的时间范围，请先把上方时间选为「近7天 / 本月 / 自定义」等', 7000);
+    return;
+  }
   const body = {
     group_id: GID,
     start_ts: r.start,

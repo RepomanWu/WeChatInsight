@@ -638,6 +638,16 @@ def api_report_generate():
     return jsonify(result)
 
 
+@app.post("/api/reports/generate_all")
+def api_report_generate_all():
+    """一键生成全部周报：后台任务，前端用 trackTask 显示「第 N/M 个会话」。"""
+    data = request.get_json(silent=True) or {}
+    return jsonify({"job_id": pool.submit("report_all", {
+        "use_llm": bool(data.get("use_llm", False)),
+        "period": "week",
+    })})
+
+
 @app.get("/api/reports")
 def api_reports():
     return jsonify(reports.list_reports(

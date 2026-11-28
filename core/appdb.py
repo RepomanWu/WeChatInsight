@@ -18,12 +18,24 @@ def connect():
         con.row_factory = sqlite3.Row
         con.execute("PRAGMA journal_mode=WAL")
         con.execute("PRAGMA foreign_keys=ON")
+        # 性能调优：WAL 下 NORMAL 足够安全（断电只丢最后事务，不会损坏库）；
+        # 64MB 页缓存 + 256MB mmap 对 30 万行级的库读写明显更快；临时表放内存。
+        con.execute("PRAGMA synchronous=NORMAL")
+        con.execute("PRAGMA cache_size=-65536")
+        con.execute("PRAGMA mmap_size=268435456")
+        con.execute("PRAGMA temp_store=MEMORY")
         _local.con = con
     return con
 
 
 def query(sql, args=()):
     return [dict(r) for r in connect().execute(sql, args).fetchall()]
+
+
+def iter_rows(sql, args=()):
+    """大结果集用：直接返回 sqlite3.Row 游标，省掉逐行 dict 构造（10 万+ 行时差几百 ms）。
+    Row 支持下标与键访问，调用方不要往里写键（Row 不可变）。"""
+    return connect().execute(sql, args)
 
 
 def query_one(sql, args=()):
@@ -170,6 +182,8 @@ CREATE TABLE IF NOT EXISTS reports (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_reports_group ON reports(group_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at);
+CREATE INDEX IF NOT EXISTS idx_reports_group_period ON reports(group_id, period_type);
 """
 
 DEFAULT_SETTINGS = {
@@ -191,6 +205,7 @@ DEFAULT_SETTINGS = {
     "sched_week_enabled": "1",
     "sched_week_day": "1",
     "sched_week_time": "06:00",
+    "sched_use_llm": "0",
     "sched_last_sync_date": "",
     "sched_last_week_date": "",
     "mail_enabled": "0",

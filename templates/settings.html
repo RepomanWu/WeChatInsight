@@ -84,6 +84,9 @@
     </div>
     <div style="width:140px"><label>执行时间</label><input type="text" id="schedWeekTime" placeholder="06:00" value="{{ settings.sched_week_time or '06:00' }}"></div>
   </div>
+  <div class="row" style="margin-top:10px">
+    <label class="small"><input type="checkbox" id="schedUseLlm" {{ 'checked' if settings.sched_use_llm == '1' }}> 定时报告使用 LLM 叙述（会话多时很慢，默认关闭走规则版）</label>
+  </div>
   <div class="row" style="margin-top:12px">
     <button class="btn" onclick="runNow('day')">立即同步并生成日报</button>
     <button class="btn" onclick="runNow('week')">立即同步并生成周报</button>
@@ -212,6 +215,7 @@ async function save(){
       sched_week_enabled: document.getElementById('schedWeek').checked ? '1':'0',
       sched_week_day: document.getElementById('schedWeekDay').value,
       sched_week_time: document.getElementById('schedWeekTime').value.trim() || '06:00',
+      sched_use_llm: document.getElementById('schedUseLlm').checked ? '1':'0',
       mail_enabled: document.getElementById('mailEnabled').checked ? '1':'0',
       smtp_host: document.getElementById('smtpHost').value.trim(),
       smtp_port: String(Number(document.getElementById('smtpPort').value || 465)),

@@ -133,16 +133,22 @@ def _inventory_group(group_id, start_ts=None, end_ts=None, kinds=("image", "file
 
     con = _hardlink_con()
     try:
-        rows = appdb.query(
-            "SELECT * FROM messages WHERE group_id=? AND type='49' AND meta_json LIKE '%file_md5%' "
-            "ORDER BY create_time ASC",
-            (group_id,),
-        )
+        # 时间过滤下推到 SQL：大群有数万条文件/视频消息，全量拉到 Python 再过滤很慢
+        def _q(sql):
+            where, args = [sql], [group_id]
+            if start_ts:
+                where.append("create_time>=?"); args.append(int(start_ts))
+            if end_ts:
+                where.append("create_time<?"); args.append(int(end_ts))
+            return appdb.query(" AND ".join(where) + " ORDER BY create_time ASC", args)
+
+        if "file" in kinds:
+            rows = _q("SELECT * FROM messages WHERE group_id=? AND type='49' AND meta_json LIKE '%file_md5%'")
+        else:
+            rows = []
         for r in rows:
-            if not (not start_ts or r["create_time"] >= start_ts) or not (not end_ts or r["create_time"] < end_ts):
-                continue
             month = _month_of(r["create_time"])
-            if not _month_ok(month, months) or "file" not in kinds:
+            if not _month_ok(month, months):
                 continue
             meta = json.loads(r["meta_json"] or "{}")
             md5 = (meta.get("file_md5") or "").lower()
@@ -162,10 +168,7 @@ def _inventory_group(group_id, start_ts=None, end_ts=None, kinds=("image", "file
                 })
 
         if "video" in kinds:
-            vrows = appdb.query(
-                "SELECT * FROM messages WHERE group_id=? AND type='43' ORDER BY create_time ASC",
-                (group_id,),
-            )
+            vrows = _q("SELECT * FROM messages WHERE group_id=? AND type='43'")
             for r in vrows:
                 if not (not start_ts or r["create_time"] >= start_ts) or not (not end_ts or r["create_time"] < end_ts):
                     continue

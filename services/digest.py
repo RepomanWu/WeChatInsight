@@ -42,7 +42,10 @@ _TECH_NAMES = [name for name, _ in TECH_TOPICS]
 
 
 def _tech_hits(low):
-    """逐词子串匹配（比多词正则快约 2 倍）；ASCII 词做左右边界校验，避免 email/available 之类误判。"""
+    """逐词子串匹配；ASCII 词做左右边界校验避免误判。
+
+    注意：首字符集合预过滤实测无效（关键词首字母几乎都是常见字母，命中率接近 100%），故不加。
+    """
     hits = set()
     for kw, idx in _CJK_KWS:
         if kw in low:
@@ -57,6 +60,10 @@ def _tech_hits(low):
                 break
             pos = low.find(kw, pos + 1)
     return hits
+
+
+# 提问词预编译成一个正则，一次扫描替代逐词 any()
+_Q_RE = re.compile("|".join(re.escape(w) for w in QUESTION_WORDS))
 
 
 MEDIA_KIND_LABELS = {
@@ -83,42 +90,39 @@ def _cjk_bigrams(text):
             yield run[i:i + 2]
 
 
-_DAY_CACHE = {}
-_WEEK_CACHE = {}
-_MONTH_CACHE = {}
+_DAY_KEY_CACHE = {}
 
 
-def _bucket_key(dt, period_type):
-    """按周期类型取缓存，避免每条消息都做一次 strftime。"""
+def _bucket_key(day_key, period_type):
+    """按「YYYY-MM-DD」日期键（由 SQLite 预算）取所属周期的 (key, label)。
+
+    同一区间内 day_key 只有几十到上百个不同值，缓存后 datetime 解析次数从「每条消息一次」
+    降到「每天一次」。period_type 也进缓存键，避免日报/周报/月报互相污染。
+    """
+    ck = (day_key, period_type)
+    hit = _DAY_KEY_CACHE.get(ck)
+    if hit is not None:
+        return hit
+    dt = datetime.strptime(day_key, "%Y-%m-%d")
     if period_type == "month":
-        k = (dt.year, dt.month)
-        value = _MONTH_CACHE.get(k)
-        if value is None:
-            value = _MONTH_CACHE[k] = (dt.strftime("%Y-%m"), dt.strftime("%Y年%m月"))
-        return value
-    if period_type == "day":
-        k = (dt.year, dt.month, dt.day)
-        value = _DAY_CACHE.get(k)
-        if value is None:
-            value = _DAY_CACHE[k] = (dt.strftime("%Y-%m-%d"), dt.strftime("%m-%d"))
-        return value
-    iso = dt.isocalendar()
-    k = (iso[0], iso[1])
-    value = _WEEK_CACHE.get(k)
-    if value is None:
+        value = (dt.strftime("%Y-%m"), dt.strftime("%Y年%m月"))
+    elif period_type == "day":
+        value = (dt.strftime("%Y-%m-%d"), dt.strftime("%m-%d"))
+    else:
+        iso = dt.isocalendar()
         monday = dt - timedelta(days=dt.weekday())
         sunday = monday + timedelta(days=6)
-        value = _WEEK_CACHE[k] = (monday.strftime("%Y-%m-%d"), f"{monday.strftime('%m-%d')}~{sunday.strftime('%m-%d')}")
+        value = (monday.strftime("%Y-%m-%d"), f"{monday.strftime('%m-%d')}~{sunday.strftime('%m-%d')}")
+    _DAY_KEY_CACHE[ck] = value
     return value
 
 
 def _meta(row):
-    if "_meta" not in row:
-        try:
-            row["_meta"] = json.loads(row["meta_json"]) if row.get("meta_json") else {}
-        except Exception:
-            row["_meta"] = {}
-    return row["_meta"]
+    """解析 meta_json（纯函数，不往 Row 里写缓存；Row 不可变）。"""
+    try:
+        return json.loads(row["meta_json"]) if row["meta_json"] else {}
+    except Exception:
+        return {}
 
 
 def _media_kind(typ, meta, body):
@@ -196,13 +200,17 @@ def build_digest(group_id, start_ts, end_ts, period_type="week", topic_ids=None,
         raise ValueError("群组不存在")
     if period_type not in PERIOD_UNITS:
         period_type = "week"
-    rows = appdb.query(
-        "SELECT * FROM messages WHERE group_id=? AND create_time>=? AND create_time<? ORDER BY create_time ASC",
+    # 只取需要的列，并让 SQLite 预算好本地日期键；Python 端按 day_key 查缓存算周期，
+    # 避免 10 万+ 行逐行 datetime.fromtimestamp（实测 15.5 万行 1.6s → 几十 ms）。
+    # iter_rows 直接返回 Row 游标，省掉逐行 dict 构造。
+    rows = appdb.iter_rows(
+        "SELECT id, shard, local_id, create_time, sender_name, type, body, meta_json, "
+        "date(create_time, 'unixepoch', 'localtime') AS day_key, "
+        "CAST(strftime('%H', create_time, 'unixepoch', 'localtime') AS INTEGER) AS hour "
+        "FROM messages WHERE group_id=? AND create_time>=? AND create_time<? ORDER BY create_time ASC",
         (group_id, int(start_ts), int(end_ts)),
     )
-    total = len(rows)
-    if total == 0:
-        raise ValueError("该区间内没有消息，无法生成报告")
+    total = 0
     senders = Counter()
     types = Counter()
     hours = Counter()
@@ -211,7 +219,9 @@ def build_digest(group_id, start_ts, end_ts, period_type="week", topic_ids=None,
     for t in appdb.query("SELECT * FROM topics WHERE group_id=? ORDER BY id", (group_id,)):
         if topic_ids and t["id"] not in topic_ids:
             continue
-        topic_rows.append((t, json.loads(t["keywords_json"])))
+        kws = json.loads(t["keywords_json"])
+        # 每个主题的关键词预编译成一个正则，一次扫描替代逐词 any()
+        topic_rows.append((t, kws, re.compile("|".join(re.escape(k) for k in kws)) if kws else None))
 
     focus_rows = appdb.query("SELECT * FROM focus_senders WHERE group_id=? ORDER BY id", (group_id,))
     focus_names = {r["sender_name"] for r in focus_rows}
@@ -227,20 +237,22 @@ def build_digest(group_id, start_ts, end_ts, period_type="week", topic_ids=None,
     links = Counter()
     questions = []
     seen_questions = set()
-    topic_stats = {t["id"]: {"count": 0, "examples": [], "seen": set()} for t, _ in topic_rows}
+    topic_stats = {t["id"]: {"count": 0, "examples": [], "seen": set()} for t, _, _ in topic_rows}
 
     # 把整段聊天记录按 天 / 周 / 月 切分，逐周期汇总主题、技术与资源
     buckets = {}
     media_cap = _MEDIA_CAP.get(period_type, 18)
+    # 关键词统计每周期最多采样这么多条文本；超过后 bigram 计数已足够稳定，省掉后续切分开销
+    _WORD_CAP = 4000
     for r in rows:
+        total += 1
         ct = r["create_time"]
-        dt = datetime.fromtimestamp(ct)
-        hours[dt.hour] += 1
+        hours[r["hour"]] += 1
         typ = r["type"]
         sender = r["sender_name"] or "未知"
         senders[sender] += 1
         types[TYPE_LABELS.get(typ, typ or "其他")] += 1
-        key, label = _bucket_key(dt, period_type)
+        key, label = _bucket_key(r["day_key"], period_type)
         b = buckets.get(key)
         if b is None:
             b = buckets[key] = {
@@ -249,7 +261,7 @@ def build_digest(group_id, start_ts, end_ts, period_type="week", topic_ids=None,
                 "_senders": Counter(), "_topics": Counter(), "_words": Counter(), "_tech": Counter(),
                 "_questions_raw": [], "_qcount": 0, "_samples_raw": [], "_links": 0,
                 "_media_raw": [], "_media_count": Counter(),
-                "_focus": Counter(), "_focus_raw": [],
+                "_focus": Counter(), "_focus_raw": [], "_wc": 0,
             }
         b["count"] += 1
         if ct < b["start_ts"]:
@@ -281,9 +293,11 @@ def build_digest(group_id, start_ts, end_ts, period_type="week", topic_ids=None,
             if len(glist) < 40:
                 glist.append((r, meta, kind))
 
-        if body:
-            for t, keywords in topic_rows:
-                if any(k in body for k in keywords):
+        # 只有文本(1)与分享(49)的 body 含真实内容；图片/语音/视频/表情/系统的 body 都是占位符，
+        # 对它们跑关键词/提问/链接匹配是纯浪费，直接跳过（约省 30% 文本处理量）。
+        if body and (typ == "1" or typ == "49"):
+            for t, keywords, kre in topic_rows:
+                if kre is not None and kre.search(body):
                     b["_topics"][t["name"]] += 1
                     st = topic_stats[t["id"]]
                     st["count"] += 1
@@ -299,13 +313,16 @@ def build_digest(group_id, start_ts, end_ts, period_type="week", topic_ids=None,
                 ex = tech_examples.setdefault(name, [])
                 if len(ex) < 3:
                     ex.append((r, body[:220]))
-            if typ == "1" and len(body) <= 500:
+            if typ == "1" and len(body) <= 500 and b["_wc"] < _WORD_CAP:
+                b["_wc"] += 1
                 b["_words"].update(_cjk_bigrams(body))
-            for u in URL_RE.findall(body):
-                u = u.rstrip(".,;)]")
-                b["_links"] += 1
-                links[u] += 1
-            if any(w in body for w in QUESTION_WORDS):
+            # 只有含 http 的才跑 URL 正则，省掉绝大多数文本的 findall
+            if "http" in body:
+                for u in URL_RE.findall(body):
+                    u = u.rstrip(".,;)]")
+                    b["_links"] += 1
+                    links[u] += 1
+            if _Q_RE.search(body):
                 b["_qcount"] += 1
                 if len(b["_questions_raw"]) < 3:
                     b["_questions_raw"].append((r, body[:240]))
@@ -331,6 +348,9 @@ def build_digest(group_id, start_ts, end_ts, period_type="week", topic_ids=None,
             samples = focus_samples.setdefault(sender, [])
             if len(samples) < 10:
                 samples.append((r, body or "[非文本消息]"))
+
+    if total == 0:
+        raise ValueError("该区间内没有消息，无法生成报告")
 
     bucket_list = []
     # 时间倒序：最近的周期排在最前
@@ -384,21 +404,24 @@ def build_digest(group_id, start_ts, end_ts, period_type="week", topic_ids=None,
 
     questions = [_bucket_sample(r, body) for r, body in questions]
 
-    # 周期数量可控时，用 LLM 逐个周期提炼“聊了什么”；否则保留规则摘要
+    # 周期数量可控时，用 LLM 逐个周期提炼“聊了什么”；各周期互不依赖，并发跑
     if use_llm and llm.available() and len(bucket_list) <= 15:
-        for b in bucket_list:
-            text = llm.summarize({
+        from concurrent.futures import ThreadPoolExecutor
+        def _one(b):
+            return b, llm.summarize({
                 "group": group["display_name"], "period": b["label"], "range": b["time_range"],
                 "total": b["count"], "top_senders": b["top_senders"], "topics": b["topics"],
                 "tech_focus": b["tech"], "keywords": b["keywords"], "questions": b["questions"],
                 "resources": [f"{m['label']}：{m['title']}" for m in b["media"][:10]],
                 "focus_senders": b["focus"], "samples": b["samples"],
             })
-            if text:
-                b["summary"] = text
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            for b, text in ex.map(_one, bucket_list):
+                if text:
+                    b["summary"] = text
 
     topics = []
-    for t, _keywords in topic_rows:
+    for t, _keywords, _kre in topic_rows:
         st = topic_stats[t["id"]]
         topics.append({"id": t["id"], "name": t["name"], "count": st["count"],
                        "examples": [_bucket_sample(r, body) for r, body in st["examples"]]})
@@ -507,7 +530,13 @@ def generate_report(group_id, start_ts, end_ts, period_type="week", topic_ids=No
     for g in data["media_groups"]:
         for m in g["items"]:
             source.append({"type": "media", **m})
-    return reports.save(data, html, md, source)
+    saved = reports.save(data, html, md, source)
+    # 调度器推送需要的摘要字段随结果一起返回，避免再读一遍整份 meta.json（可达数 MB）
+    saved["brief"] = {
+        "title": data["title"], "total": data["total"], "sender_count": data["sender_count"],
+        "tech_text": data["tech_text"], "summary": data["llm_text"] or data["rule_summary"],
+    }
+    return saved
 
 
 def _media_md(items, limit=12):

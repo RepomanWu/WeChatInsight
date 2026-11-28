@@ -35,6 +35,7 @@ def _handler(kind):
         "image_export": _image_export,
         "image_key": _image_key,
         "schedule_run": _schedule_run,
+        "report_all": _report_all,
     }[kind]
 
 
@@ -112,6 +113,51 @@ def _image_export(job_id, params, progress, cancel):
             merged[key] += int(stats.get(key) or 0)
     merged["target"] = params["target_dir"]
     return merged
+
+
+def _report_all(job_id, params, progress, cancel):
+    """一键生成全部周报：每个已纳管会话从最早一条消息到现在生成 1 份周报，旧的替换。
+
+    - 逐会话串行（SQLite 单写，并发无收益）；每会话先删同类型旧报告再生成
+    - use_llm 默认关闭：几百个会话逐个调 LLM 不现实
+    - 进度：group / group_index / group_total + created / skipped / failed
+    """
+    from services import digest, scheduler
+    use_llm = bool(params.get("use_llm", False))
+    period = params.get("period", "week")
+    groups = appdb.query("SELECT id, display_name FROM groups ORDER BY id")
+    total = len(groups)
+    stats = {"total": total, "created": 0, "skipped": 0, "failed": 0, "errors": []}
+    if not total:
+        raise ValueError("还没有纳管会话")
+    if not _change_lock.acquire(blocking=False):
+        raise RuntimeError("已有备份或删除任务在运行，请稍后重试")
+    try:
+        for i, g in enumerate(groups, 1):
+            if cancel():
+                stats["cancelled"] = True
+                break
+            name = g["display_name"]
+            progress({"group": name, "group_index": i, "group_total": total,
+                      "index": i, "total": total, "done": i - 1, **stats})
+            span = appdb.query_one(
+                "SELECT MIN(create_time) AS a FROM messages WHERE group_id=?", (g["id"],))
+            if not span or not span["a"]:
+                stats["skipped"] += 1
+                continue
+            try:
+                with scheduler.app_context():
+                    digest.generate_report(g["id"], int(span["a"]), appdb.now(), period, None,
+                                           use_llm, None)
+                stats["created"] += 1
+            except Exception as e:
+                stats["failed"] += 1
+                if len(stats["errors"]) < 30:
+                    stats["errors"].append({"group": name, "error": str(e)[:160]})
+        progress({"group_total": total, "index": total, "total": total, "done": total, **stats})
+        return stats
+    finally:
+        _change_lock.release()
 
 
 def _image_key(job_id, params, progress, cancel):

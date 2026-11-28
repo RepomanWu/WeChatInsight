@@ -2,7 +2,6 @@ import json
 import os
 import re
 import shutil
-import uuid
 import zipfile
 from datetime import datetime
 
@@ -15,12 +14,40 @@ def _safe(s):
     return (SAFE.sub("_", s or "").strip()[:50] or "report")
 
 
-def save(data, html, md, source):
+def _folder_slug(group, period):
+    """报告目录名 <会话slug>_<period>；同名会话（如两个人都叫张伟）加 _g<id> 后缀防冲突。"""
+    base = f"{_safe(group['slug'])}_{period}"
+    dupes = appdb.query_one("SELECT COUNT(*) AS n FROM groups WHERE slug=?", (group["slug"],))["n"]
+    return base if dupes <= 1 else f"{base}_g{group['id']}"
+
+
+def _delete_same(group_id, period):
+    """删掉同会话同类型的旧报告（记录 + 目录）：每个会话每种类型只保留最新一份。"""
+    rows = appdb.query("SELECT id, dir_path FROM reports WHERE group_id=? AND period_type=?",
+                       (group_id, period))
+    root = os.path.abspath(paths.CFG["report_root"])
+    for r in rows:
+        p = os.path.abspath(r["dir_path"] or "")
+        if p and p.startswith(root) and os.path.isdir(p):
+            shutil.rmtree(p, ignore_errors=True)
+    if rows:
+        appdb.execute("DELETE FROM reports WHERE group_id=? AND period_type=?", (group_id, period))
+    return len(rows)
+
+
+def save(data, html, md, source, replace=True):
+    """落盘一份报告并入库。
+
+    replace=True（默认）：先删同会话同类型的旧报告，保证「每会话每类型只留最新」。
+    目录：<report_root>/<YYYY-MM>/<会话slug>_<period>/，按年-月分文件夹。
+    """
     group = data["group"]
     period = data["period_type"]
-    slug = f"{datetime.now().strftime('%Y-%m-%d_%H%M')}_{_safe(group['slug'])}_{period}_{uuid.uuid4().hex[:6]}"
+    if replace:
+        _delete_same(group["id"], period)
+    slug = _folder_slug(group, period)
     root = paths.CFG["report_root"]
-    folder = os.path.join(root, datetime.now().strftime("%Y"), slug)
+    folder = os.path.join(root, datetime.now().strftime("%Y-%m"), slug)
     os.makedirs(folder, exist_ok=True)
     meta = {
         "slug": slug, "group_id": group["id"], "group_name": group["display_name"],

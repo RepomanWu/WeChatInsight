@@ -93,7 +93,8 @@ function esc(s) {
  *  原 pollJob 继续可用，二者互不干扰。
  */
 const KIND_LABEL = {sync:'同步消息', sync_all:'同步全部', backup:'备份', cache_clean:'缓存清理',
-  image_export:'图片导出', hard_delete:'彻底删除', image_key:'获取密钥', schedule_run:'定时任务'};
+  image_export:'图片导出', hard_delete:'彻底删除', image_key:'获取密钥', schedule_run:'定时任务',
+  report_all:'一键生成周报'};
 const _taskHud = {el:null, timer:null, job:null, opts:null};
 
 function _hudEl(){
@@ -157,7 +158,8 @@ function _hudMeta(j, opts){
   else if (p.group) parts.push(p.group);
   if (p.total && p.done != null) parts.push(`${p.done}/${p.total}`);
   for (const [k, l] of [['verified','成功'],['failed','失败'],['skipped','跳过'],['deleted','删除'],
-                        ['inserted','入库'],['scanned','扫描'],['backed_up','已备份'],['ok','成功']]) {
+                        ['inserted','入库'],['scanned','扫描'],['backed_up','已备份'],['ok','成功'],
+                        ['created','生成']]) {
     if (s[k] != null && !parts.some(x => x.startsWith(l))) parts.push(`${l} ${s[k]}`);
   }
   if (s.scanned_mb != null) parts.push(`已扫 ${s.scanned_mb} MB`);
@@ -189,7 +191,7 @@ function trackTask(jobId, opts = {}){
     if (!indet) bar.firstElementChild.style.width = pct + '%';
     _hudSteps(j);
     el.querySelector('.th-meta').textContent = _hudMeta(j, opts);
-    el.querySelector('.th-title').textContent = (p.step_label ? (opts.label || '任务') : (KIND_LABEL[j.kind] || opts.label || '任务'));
+    el.querySelector('.th-title').textContent = opts.label || KIND_LABEL[j.kind] || '任务';
     if (j.state === 'completed' || j.state === 'failed') {
       clearInterval(_taskHud.timer); _taskHud.timer = null;
       el.querySelector('.th-pct').textContent = j.state === 'completed' ? '100%' : '!';

@@ -21,12 +21,20 @@ _app = None
 PERIOD_LABELS = {"day": "日报", "week": "周报", "all": "日报 + 周报"}
 
 
+def app_context():
+    """给后台线程提供 Flask 应用上下文（render_template 等需要）；未启动调度器时退化为空上下文。"""
+    import contextlib
+    return _app.app_context() if _app is not None else contextlib.nullcontext()
+
+
 def _generate(gid, start, end, period):
-    """报告模板渲染需要 Flask 应用上下文（后台线程里没有请求上下文）。"""
-    if _app is not None:
-        with _app.app_context():
-            return digest.generate_report(gid, start, end, period, None, True)
-    return digest.generate_report(gid, start, end, period, None, True)
+    """报告模板渲染需要 Flask 应用上下文（后台线程里没有请求上下文）。
+
+    use_llm 读设置 sched_use_llm（默认关）：几百个会话逐个调 LLM 不现实，默认走规则版。
+    """
+    use_llm = appdb.get_setting("sched_use_llm", "0") == "1"
+    with app_context():
+        return digest.generate_report(gid, start, end, period, None, use_llm)
 
 
 def _periods(period):
@@ -124,16 +132,15 @@ def run_scheduled(job_id, params, progress, cancel):
             except Exception as e:
                 skipped.append({"group": g["display_name"], "period": p, "error": str(e)[:200]})
                 continue
-            rep = reports.get_report(res["id"]) or {}
-            data = (rep.get("meta") or {}).get("data") or {}
+            brief = res.get("brief") or {}
             created.append({
                 "id": res["id"], "slug": res["slug"], "dir": res["dir"],
                 "gid": g["id"],
                 "group": g["display_name"], "period": p,
-                "title": data.get("title") or f"{g['display_name']} · {PERIOD_LABELS.get(p, p)}",
-                "total": data.get("total", 0), "senders": data.get("sender_count", 0),
-                "tech_text": data.get("tech_text", ""),
-                "summary": data.get("llm_text") or data.get("rule_summary") or rep.get("summary") or "",
+                "title": brief.get("title") or f"{g['display_name']} · {PERIOD_LABELS.get(p, p)}",
+                "total": brief.get("total", 0), "senders": brief.get("sender_count", 0),
+                "tech_text": brief.get("tech_text", ""),
+                "summary": brief.get("summary") or "",
             })
     tr.done(f"生成 {len(created)} 份 · 跳过 {len(skipped)} 份",
             done=total, total=total, created=len(created), skipped=len(skipped))

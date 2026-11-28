@@ -9,7 +9,7 @@ import subprocess
 import sys
 import unicodedata
 
-from core import paths
+from core import appdb, paths
 
 _modules = None
 _decrypt_all = None
@@ -109,16 +109,32 @@ def sort_groups(rows, by="name"):
     return rows
 
 
+_dup_slug_cache = None
+
+
+def _dup_slugs():
+    """所有重名的 slug 集合（一条 SQL 算完，模块级缓存；groups 表变更不频繁）。"""
+    global _dup_slug_cache
+    if _dup_slug_cache is None:
+        _dup_slug_cache = {r["slug"] for r in appdb.query(
+            "SELECT slug FROM groups GROUP BY slug HAVING COUNT(*) > 1")}
+    return _dup_slug_cache
+
+
+def invalidate_slug_cache():
+    global _dup_slug_cache
+    _dup_slug_cache = None
+
+
 def backup_folder(group):
     """某个会话在备份根目录下的子目录：<类型>/<名称>。
 
     同名会话（例如两个人都叫「张伟」）slug 相同会写进同一个文件夹，互相覆盖，
     所以重名时给 folder 加上 wxid 后缀区分。
     """
-    from core import appdb
     slug = group.get("slug") or ""
     suffix = ""
-    if appdb.query_one("SELECT COUNT(*) AS n FROM groups WHERE slug=?", (slug,))["n"] > 1:
+    if slug in _dup_slugs():
         short = re.sub(r"[^0-9A-Za-z_-]+", "", group.get("username") or "")[-12:]
         suffix = "-" + (short or str(group.get("id")))
     return os.path.join(chat_type_dir(group.get("chat_type")), (slug + suffix) or "group")
@@ -333,9 +349,24 @@ def wechat_main_running():
     return bool(_tasklist_wechat())
 
 
+_run_cache = {"ts": 0.0, "value": False}
+_RUN_CACHE_TTL = 5.0  # 秒：tasklist 一次约 500ms，页面渲染期间复用结果
+
+
 def wechat_running():
-    """个人微信主程序（Weixin.exe/WeChat.exe）是否仍在运行。"""
-    return wechat_main_running()
+    """个人微信主程序（Weixin.exe/WeChat.exe）是否仍在运行。
+
+    结果缓存 5 秒：每次都要 fork 一个 tasklist 子进程（~500ms），仪表盘/媒体页
+    等一次请求里可能查多次，缓存后一次请求只付一次代价。
+    注意：删除前的硬检查走 ensure_wechat_closed_for_delete → wechat_main_running（不缓存）。
+    """
+    import time as _t
+    now = _t.monotonic()
+    if now - _run_cache["ts"] < _RUN_CACHE_TTL:
+        return _run_cache["value"]
+    value = wechat_main_running()
+    _run_cache.update(ts=now, value=value)
+    return value
 
 
 def ensure_wechat_closed_for_delete():

@@ -2,8 +2,9 @@
 {% block title %}报告库 · WeChatInsight{% endblock %}
 {% block content %}
 <div class="head">
-  <div><h1>报告库</h1><p>所有总结按时间归档，可搜索、打开、导出</p></div>
+  <div><h1>报告库</h1><p>所有总结按时间归档，可搜索、打开、导出；每个会话每种类型只保留最新一份</p></div>
   <div class="row">
+    <button class="btn pri" id="genAllBtn" data-nolock="1" onclick="generateAll()">一键生成全部周报</button>
     <button class="btn" onclick="rebuild()">从目录重建索引</button>
   </div>
 </div>
@@ -125,5 +126,28 @@ function delSelected(){
 }
 
 function delAll(){ delIds([], true); }
+
+async function generateAll(){
+  if(!await confirmModal(
+    '将为每个已纳管会话生成一份「从会话最早消息到现在」的周报，并替换该会话之前的周报。\n\n' +
+    '没有消息的会话会跳过；会话多时需要几分钟。', {okText:'开始生成'})) return;
+  const btn = document.getElementById('genAllBtn');
+  btn.disabled = true; btn.textContent = '生成中…';
+  try{
+    const r = await api('/api/reports/generate_all', {method:'POST', body:{use_llm:false}});
+    trackTask(r.job_id, {
+      label: '一键生成全部周报', doneLabel: '全部周报已生成',
+      doneMeta: '报告已按年-月归档，每会话保留最新一份',
+      onDone: j => {
+        btn.disabled = false; btn.textContent = '一键生成全部周报';
+        if (j.state === 'completed'){
+          const s = (j.progress || {}).result || j.progress || {};
+          toast(`完成：生成 ${s.created||0} 份，跳过 ${s.skipped||0} 个无消息会话，失败 ${s.failed||0}`);
+          setTimeout(()=>location.reload(), 1500);
+        } else toast('生成失败：' + (j.message||'').split('\n')[0], 8000);
+      }
+    });
+  }catch(e){ toast(e.message); btn.disabled = false; btn.textContent = '一键生成全部周报'; }
+}
 </script>
 {% endblock %}

@@ -31,12 +31,16 @@ def ensure_group(wxid, display_name=None, chat_type=None, tables=None):
         "INSERT INTO groups(username, display_name, slug, table_name, md5_username, added_at, chat_type) VALUES(?,?,?,?,?,?,?)",
         (wxid, name, slugify(name), bridge.table_name(wxid), bridge.md5hex(wxid), appdb.now(), ctype),
     )
+    bridge.invalidate_slug_cache()
     return appdb.query_one("SELECT * FROM groups WHERE username=?", (wxid,))
 
 
 def list_groups(order="name"):
     """已纳管会话列表。order="name" 按名称 A-Z（下拉/选择器用）；"added" 按加入时间倒序。"""
     rows = appdb.query("SELECT * FROM groups ORDER BY added_at DESC")
+    # sync_state 的「最后更新时间」一条 GROUP BY 全算出来，避免逐会话查 478 次
+    last_sync = {r["group_id"]: r["t"] for r in appdb.query(
+        "SELECT group_id, MAX(updated_at) AS t FROM sync_state GROUP BY group_id")}
     for r in rows:
         stat = appdb.query_one(
             "SELECT COUNT(*) AS n, MIN(create_time) AS first_ts, MAX(create_time) AS last_ts FROM messages WHERE group_id=?",
@@ -45,8 +49,7 @@ def list_groups(order="name"):
         r.update(stat or {})
         if not r.get("last_sync_at"):
             # 旧数据没有记录同步时间时，用该会话各分片最后一次增量位点更新时间兜底
-            st = appdb.query_one("SELECT MAX(updated_at) AS t FROM sync_state WHERE group_id=?", (r["id"],))
-            r["last_sync_at"] = (st or {}).get("t")
+            r["last_sync_at"] = last_sync.get(r["id"])
         r["type_label"] = bridge.chat_type_label(r.get("chat_type"))
         r["type_dir"] = bridge.chat_type_dir(r.get("chat_type"))
     return bridge.sort_groups(rows, by="type" if order == "type" else ("added" if order == "added" else "name"))
@@ -107,7 +110,12 @@ def _decode_type(mods, local_type, hexstr):
     return typ, (raw or "").strip(), meta
 
 
-def sync_group(group_id, progress=None, cancel_check=None, refresh=True, rebuild_fts=True, track_steps=True):
+def sync_group(group_id, progress=None, cancel_check=None, refresh=True, rebuild_fts=False, track_steps=True):
+    """同步单个会话的消息。
+
+    rebuild_fts 默认 False：FTS5 全量重建 34 万行是秒级开销，单群同步时不再每次重建，
+    改由 sync_all 结束时统一重建一次（检索路径目前未用 FTS，重建只是保险）。
+    """
     tr = (StepTracker(progress, [
         ("refresh", "刷新解密镜像"),
         ("read", "读取并写入消息"),

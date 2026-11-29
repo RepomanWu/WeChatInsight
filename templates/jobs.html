@@ -36,7 +36,7 @@
     {% for j in jobs %}
       <tr data-id="{{ j.id }}">
         <td class="small muted">{{ j.id }}</td>
-        <td class="small">{{ {'sync':'同步消息','sync_all':'同步全部','backup':'备份','cache_clean':'缓存清理','image_export':'图片导出','hard_delete':'彻底删除','report':'生成报告','schedule_run':'定时任务','image_key':'图片密钥','report_all':'一键生成周报'}.get(j.kind, j.kind) }}</td>
+        <td class="small">{{ {'sync':'同步消息','sync_all':'同步全部','backup':'备份','cache_clean':'缓存清理','image_export':'图片导出','hard_delete':'彻底删除','hard_delete_multi':'批量删除','report':'生成报告','schedule_run':'定时任务','image_key':'图片密钥','report_all':'一键生成周报'}.get(j.kind, j.kind) }}</td>
         <td><span class="tag {{ 'ok' if j.state=='completed' else ('bad' if j.state=='failed' else (j.state)) }}">{{ j.state }}</span></td>
         <td class="small muted" title="{{ j.progress_text or '' }}" style="max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ j.progress_text or '—' }}</td>
         <td class="small muted" style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{{ j.message or '' }}">{{ (j.message or '')[:160] or '—' }}</td>
@@ -65,7 +65,7 @@
 {% endblock %}
 {% block scripts %}
 <script>
-const JOB_KIND_LABEL = {sync:'同步消息', sync_all:'同步全部', backup:'备份', cache_clean:'缓存清理', image_export:'图片导出', hard_delete:'彻底删除', report:'生成报告', schedule_run:'定时任务', image_key:'图片密钥', report_all:'一键生成周报'};
+const JOB_KIND_LABEL = {sync:'同步消息', sync_all:'同步全部', backup:'备份', cache_clean:'缓存清理', image_export:'图片导出', hard_delete:'彻底删除', hard_delete_multi:'批量删除', report:'生成报告', schedule_run:'定时任务', image_key:'图片密钥', report_all:'一键生成周报'};
 const STEP_ICON = {done:'✓', running:'●', failed:'!', skipped:'–', pending:'○'};
 function fmtTs(v){
   if (!v) return '—';

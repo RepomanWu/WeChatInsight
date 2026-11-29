@@ -93,7 +93,7 @@ function esc(s) {
  *  原 pollJob 继续可用，二者互不干扰。
  */
 const KIND_LABEL = {sync:'同步消息', sync_all:'同步全部', backup:'备份', cache_clean:'缓存清理',
-  image_export:'图片导出', hard_delete:'彻底删除', image_key:'获取密钥', schedule_run:'定时任务',
+  image_export:'图片导出', hard_delete:'彻底删除', hard_delete_multi:'批量彻底删除', image_key:'获取密钥', schedule_run:'定时任务',
   report_all:'一键生成周报'};
 const _taskHud = {el:null, timer:null, job:null, opts:null};
 
@@ -954,4 +954,67 @@ if (document.readyState === 'loading') {
   initCommandPalette();
   initMobileNav();
   initBackTop();
+}
+
+/* ---------- 通用多选组件 multiPick ----------
+ *  mountMultiPick(container, items, opts) → { get(), set(ids), clear(), count(), onChange }
+ *  items: [{id, label, sub?}]
+ *  opts:  {placeholder, maxShow=60, onChange}
+ *  结构：已选 chips（可 ×） + 搜索框 + 匹配列表（点击勾选/取消）
+ */
+function mountMultiPick(container, items, opts = {}) {
+  const maxShow = opts.maxShow || 60;
+  const selected = new Set();
+  container.classList.add('mp');
+  container.innerHTML = `
+    <div class="mp-chips"></div>
+    <div class="mp-search">
+      <input type="text" class="mp-input" placeholder="${esc(opts.placeholder || '搜索并勾选…')}" autocomplete="off">
+      <span class="mp-count"></span>
+    </div>
+    <div class="mp-list"></div>`;
+  const chipsEl = container.querySelector('.mp-chips');
+  const input = container.querySelector('.mp-input');
+  const listEl = container.querySelector('.mp-list');
+  const countEl = container.querySelector('.mp-count');
+  const byId = new Map(items.map(x => [String(x.id), x]));
+  let shown = [];
+
+  function renderChips() {
+    chipsEl.innerHTML = '';
+    [...selected].forEach(id => {
+      const it = byId.get(id);
+      if (!it) return;
+      const c = document.createElement('span');
+      c.className = 'chip removable';
+      c.innerHTML = `<span class="chip-txt">${esc(it.label)}</span><span class="chip-x" title="移除">×</span>`;
+      c.querySelector('.chip-x').onclick = () => { selected.delete(id); renderChips(); renderList(); fire(); };
+      chipsEl.appendChild(c);
+    });
+    countEl.textContent = selected.size ? `已选 ${selected.size}` : '';
+  }
+  function renderList() {
+    const kw = (input.value || '').trim().toLowerCase();
+    shown = items.filter(x => !kw || x.label.toLowerCase().includes(kw) || String(x.sub || '').toLowerCase().includes(kw)).slice(0, maxShow);
+    listEl.innerHTML = shown.length ? shown.map(x => {
+      const id = String(x.id), on = selected.has(id);
+      return `<div class="mp-opt${on ? ' on' : ''}" data-id="${esc(id)}" title="${esc(x.label)}">
+        <span class="mp-ck">${on ? '✓' : ''}</span><span class="mp-lbl">${esc(x.label)}</span>${x.sub ? `<span class="mp-sub">${esc(x.sub)}</span>` : ''}</div>`;
+    }).join('') : '<div class="mp-empty">没有匹配项</div>';
+    listEl.querySelectorAll('.mp-opt').forEach(el => el.onclick = () => {
+      const id = el.dataset.id;
+      if (selected.has(id)) selected.delete(id); else selected.add(id);
+      renderChips(); renderList(); fire();
+    });
+  }
+  function fire() { if (opts.onChange) opts.onChange([...selected]); }
+
+  input.addEventListener('input', renderList);
+  renderChips(); renderList();
+  return {
+    get: () => [...selected],
+    set(ids) { selected.clear(); ids.forEach(i => selected.add(String(i))); renderChips(); renderList(); fire(); },
+    clear() { selected.clear(); renderChips(); renderList(); fire(); },
+    count: () => selected.size,
+  };
 }

@@ -804,6 +804,30 @@ def api_hard_delete():
     return jsonify({"job_id": pool.submit("hard_delete", data)})
 
 
+@app.post("/api/hard-delete/multi")
+def api_hard_delete_multi():
+    """批量彻底删除：items=[{group_id, confirm_name}]，每个会话各自校验确认名。"""
+    data = request.get_json(force=True) or {}
+    items = data.get("items") or []
+    if not items:
+        return jsonify({"error": "没有选择会话"}), 400
+    if len(items) > 200:
+        return jsonify({"error": "一次最多删除 200 个会话"}), 400
+    clean = []
+    for it in items:
+        try:
+            gid = int(it.get("group_id"))
+            name = str(it.get("confirm_name") or "").strip()
+        except Exception:
+            continue
+        if gid and name:
+            clean.append({"group_id": gid, "confirm_name": name})
+    if not clean:
+        return jsonify({"error": "会话参数无效"}), 400
+    return jsonify({"job_id": pool.submit("hard_delete_multi", {
+        "items": clean, "target_dir": data.get("target_dir")})})
+
+
 @app.get("/api/cache/preview")
 def api_cache_preview():
     gid = request.args.get("group_id", type=int)

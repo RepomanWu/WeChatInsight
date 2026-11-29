@@ -36,6 +36,7 @@ def _handler(kind):
         "image_key": _image_key,
         "schedule_run": _schedule_run,
         "report_all": _report_all,
+        "hard_delete_multi": _hard_delete_multi,
     }[kind]
 
 
@@ -158,6 +159,55 @@ def _report_all(job_id, params, progress, cancel):
         return stats
     finally:
         _change_lock.release()
+
+
+def _hard_delete_multi(job_id, params, progress, cancel):
+    """批量彻底删除：逐会话复用 run_hard_delete（每个会话各自校验确认名、备份、删除）。
+
+    任何一个会话失败不中断其它会话；结果按会话汇总。
+    """
+    if not _change_lock.acquire(blocking=False):
+        raise RuntimeError("已有备份或删除任务在运行，请稍后重试")
+    try:
+        items = params.get("items") or []
+        total = len(items)
+        if not total:
+            raise ValueError("没有选择会话")
+        target = params.get("target_dir")
+        agg = {"deleted": 0, "messages_deleted": 0, "backed_up": 0, "failed": 0, "errors": []}
+        for i, it in enumerate(items, 1):
+            if cancel():
+                agg["cancelled"] = True
+                break
+            name = it.get("confirm_name") or f"#{it.get('group_id')}"
+            progress(_group_progress_dict(name, i, total, agg))
+            try:
+                r = hard_delete.run_hard_delete(
+                    job_id, {"group_id": int(it["group_id"]), "confirm_name": it["confirm_name"],
+                             "target_dir": target},
+                    _group_progress(progress, name, i, total), cancel)
+                agg["deleted"] += int(r.get("deleted") or 0)
+                agg["messages_deleted"] += int(r.get("messages_deleted") or 0)
+                agg["backed_up"] += int(r.get("backed_up") or 0)
+            except Exception as e:
+                agg["failed"] += 1
+                if len(agg["errors"]) < 30:
+                    agg["errors"].append({"group": name, "error": str(e)[:160]})
+        # 全部失败：任务标记失败并把首个原因暴露出来（如确认名不匹配、微信未退出）
+        if agg["failed"] and agg["failed"] >= total:
+            first = agg["errors"][0]["error"] if agg["errors"] else "未知原因"
+            raise RuntimeError(f"{total} 个会话全部失败：{first}")
+        if agg["failed"]:
+            agg["message"] = f"{agg['failed']} 个会话失败，详见任务中心"
+        return agg
+    finally:
+        _change_lock.release()
+
+
+def _group_progress_dict(name, index, total, stats):
+    """给进度条一个「正在处理第 i/N 个会话」的快照（有 total 才不会走不定态）。"""
+    return {"group": name, "group_index": index, "group_total": total,
+            "index": index, "total": total, "done": index - 1, **stats}
 
 
 def _image_key(job_id, params, progress, cancel):

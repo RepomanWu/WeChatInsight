@@ -186,24 +186,33 @@
   <div class="small" style="margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(220,50,50,.08);color:var(--danger,#d33)">
     ⚠ 微信的文字聊天记录保存在加密的 db_storage 中，本工具无法安全修改。<b>文字记录仍需你在微信客户端里用「清空聊天记录」清理。</b>本功能只彻底清除：① 本机媒体文件 ② 本工具入库数据 ③ 解密副本明文表。删除前请完全退出微信（含托盘）。
   </div>
-  <div class="row">
-    <div style="flex:1;min-width:280px"><label>强制备份目录（校验通过后清理）</label><input type="text" id="hTarget" value="{{ cfg.backup_root }}"></div>
-    <button class="btn" onclick="hardPreview()">预览将删除内容</button>
+  <div class="row" style="align-items:flex-start;gap:14px">
+    <div style="flex:1;min-width:320px"><label>选择会话（可多选，搜索后点击勾选）</label>
+      <div id="hPick"></div>
+      <div class="row" style="margin-top:6px;gap:8px">
+        <button class="btn small" data-nolock="1" onclick="hPickAll()">全选当前匹配</button>
+        <button class="btn small" data-nolock="1" onclick="hPickClear()">清空已选</button>
+        <span class="small muted" id="hPickHint"></span>
+      </div>
+    </div>
+    <div style="width:260px;flex:none"><label>强制备份目录（校验通过后清理）</label><input type="text" id="hTarget" value="{{ cfg.backup_root }}">
+      <button class="btn" style="margin-top:10px;width:100%" onclick="hardPreview()">预览将删除内容</button>
+    </div>
   </div>
   <div class="small muted" id="hStats" style="margin-top:8px"></div>
 
   <div class="confirm-list" id="hConfirmBox" style="display:none">
     <label><input type="checkbox" id="ck1"> 已退出微信（含右下角托盘图标）</label>
-    <label><input type="checkbox" id="ck2"> 已确认上方预览的会话与文件就是要删除的内容</label>
+    <label><input type="checkbox" id="ck2"> 已确认上方预览的 <b id="ckN">0</b> 个会话与文件就是要删除的内容</label>
     <label><input type="checkbox" id="ck3"> 我知道删除不可恢复，聊天文字要在微信里另行清理</label>
     <label style="margin-top:6px;border-top:1px dashed rgba(192,54,44,.3);padding-top:10px">
-      最后一步：请<b>点一下下面的会话名按钮</b>填入确认（含 emoji 的名称不用手打）。
+      最后一步：请<b>点一下下面的按钮</b>确认（含 emoji 的名称不用手打）。
       <span class="pill-btn" id="hNameBtn" onclick="fillName()" style="margin-left:8px" disabled></span>
     </label>
   </div>
   <div class="row" style="margin-top:12px">
     <button class="btn danger" id="hGo" onclick="hardDelete()" disabled>彻底删除</button>
-    <span class="small muted" id="hHint">先勾选上方三项并点入会话名后才能执行</span>
+    <span class="small muted" id="hHint">先选择会话并预览，再勾选三项并点确认</span>
   </div>
   <div class="progress" id="hProg" style="display:none"><div></div></div>
   <div class="small muted" id="hMsg" style="margin-top:6px"></div>
@@ -257,8 +266,6 @@ function renderCtx(){
   $('ctxTarget').title = targetText;
   $('bTargetPreview').textContent = targetText;
   $('pTargetPreview').textContent = curGroup ? (FOLDERS[curGroup.id] || curGroup.display_name) : '<类型>\\<会话名>';
-  // 彻底删除：换会话就重置确认
-  resetHardConfirm();
   syncRangeHint();
   try { localStorage.setItem('wi_media_group', sel.value); } catch(e){}
 }
@@ -583,83 +590,116 @@ async function purge(force){
   catch(e){ toast(e.message); }
 }
 
-/* ================= 7. 彻底删除：勾选确认 + 点击填名 ================= */
-let hardReady = false, hardPreviewData = null;
+/* ================= 7. 彻底删除：多选 + 批量预览 + 勾选确认 ================= */
+let hardReady = false, hardPreviewList = [];
+const hPick = mountMultiPick($('hPick'),
+  GROUPS.map(g => ({id: g.id, label: g.display_name, sub: TYPE_LABEL[g.chat_type] || ''})),
+  {placeholder: '搜索会话名称，点击勾选（可多选）', onChange: () => resetHardConfirm()});
+
+function hPickAll(){
+  const kw = ($('hPick').querySelector('.mp-input').value || '').trim().toLowerCase();
+  const matched = GROUPS.filter(g => !kw || g.display_name.toLowerCase().includes(kw)).map(g => g.id);
+  const cur = new Set(hPick.get());
+  matched.forEach(id => cur.add(String(id)));
+  hPick.set([...cur]);
+}
+function hPickClear(){ hPick.clear(); }
 
 function resetHardConfirm(){
-  hardReady = false; hardPreviewData = null;
+  hardReady = false; hardPreviewList = [];
   ['ck1','ck2','ck3'].forEach(id => { $(id).checked = false; });
   $('hConfirmBox').style.display = 'none';
   $('hGo').disabled = true;
-  $('hHint').textContent = '先勾选上方三项并点入会话名后才能执行';
-  if (curGroup) $('hNameBtn').textContent = curGroup.display_name;
+  const n = hPick.count();
+  $('hHint').textContent = n ? `已选 ${n} 个会话，先点「预览将删除内容」` : '先在上方选择会话';
   $('hNameBtn').disabled = true;
-  $('hStats').textContent = '';
-  $('hConfirmBox').style.display = 'none';
+  $('hNameBtn').classList.remove('confirmed');
+  $('hNameBtn').textContent = n ? `确认删除这 ${n} 个会话` : '—';
+  $('hStats').innerHTML = '';
 }
 
 ['ck1','ck2','ck3'].forEach(id => $(id).addEventListener('change', updateHardConfirm));
 function updateHardConfirm(){
-  if (!curGroup){ resetHardConfirm(); return; }
+  const n = hardPreviewList.length;
+  if (!n){ resetHardConfirm(); return; }
   const all = ['ck1','ck2','ck3'].every(id => $(id).checked);
-  $('hNameBtn').disabled = !all || !hardPreviewData;
-  $('hHint').textContent = !hardPreviewData ? '先点「预览将删除内容」'
-    : (!all ? '勾选全部三项后，点会话名按钮完成确认' : '最后点一下会话名按钮确认');
+  $('hNameBtn').disabled = !all;
+  $('hHint').textContent = !all ? '勾选全部三项后，点按钮完成确认' : '最后点一下按钮确认';
 }
 
 async function hardPreview(){
-  if (!curGroup) return toast('请先在上方选择一个会话（全部会话不能执行彻底删除）');
+  const ids = hPick.get();
+  if (!ids.length) return toast('请先在上方选择至少一个会话');
   const box = $('hStats');
-  box.textContent = '预览中…';
+  box.textContent = `正在预览 ${ids.length} 个会话…`;
+  hardReady = false; hardPreviewList = [];
+  $('hConfirmBox').style.display = 'none'; $('hGo').disabled = true;
   try{
-    const d = await api('/api/hard-delete/preview?group_id='+curGroup.id);
-    hardPreviewData = d;
-    const m = d.media || {}, bk = m.by_kind || {};
-    box.innerHTML = `会话：<b>${esc(d.group.display_name)}</b> · 本机媒体 ${m.count||0} 个（${bytes(m.bytes||0)}）`
-      + ` · 附件/图片 ${bk.attach||0} · 文件 ${bk.file||0} · 视频 ${bk.video||0}`
-      + ` · 入库消息 ${d.messages||0} 条 · 解密副本命中 ${(d.decrypted_shards||[]).length} 个分片`;
+    const results = await Promise.all(ids.map(id =>
+      api('/api/hard-delete/preview?group_id=' + id).then(d => ({ok: true, d})).catch(e => ({ok: false, id, err: e.message}))
+    ));
+    const okList = results.filter(r => r.ok).map(r => r.d);
+    const badList = results.filter(r => !r.ok);
+    hardPreviewList = okList;
+    const sum = {media: 0, bytes: 0, msgs: 0};
+    okList.forEach(d => { sum.media += (d.media||{}).count||0; sum.bytes += (d.media||{}).bytes||0; sum.msgs += d.messages||0; });
+    const first = okList[0];
     const st = [];
-    st.push(d.wechat_running ? '<span class="tag warn">微信正在运行（删除前必须完全退出）</span>' : '<span class="tag ok">微信未运行</span>');
-    st.push(d.allow_hard_delete ? '<span class="tag ok">彻底删除开关已开启</span>' : '<span class="tag warn">彻底删除开关未开启（请到设置打开）</span>');
-    box.innerHTML += '<div style="margin-top:6px">'+st.join(' ')+'</div>';
-    $('hConfirmBox').style.display = 'flex';
-    updateHardConfirm();
+    if (first){
+      st.push(first.wechat_running ? '<span class="tag warn">微信正在运行（删除前必须完全退出）</span>' : '<span class="tag ok">微信未运行</span>');
+      st.push(first.allow_hard_delete ? '<span class="tag ok">彻底删除开关已开启</span>' : '<span class="tag warn">彻底删除开关未开启（请到设置打开）</span>');
+    }
+    let html = `<div class="hp-summary"><table><thead><tr><th>会话</th><th class="num">媒体</th><th class="num">大小</th><th class="num">入库消息</th></tr></thead><tbody>` +
+      okList.map(d => `<tr><td class="small truncate" style="max-width:360px" title="${esc(d.group.display_name)}">${esc(d.group.display_name)}</td>
+        <td class="num small">${(d.media||{}).count||0}</td><td class="num small">${bytes((d.media||{}).bytes||0)}</td><td class="num small">${(d.messages||0).toLocaleString()}</td></tr>`).join('') +
+      `</tbody></table>
+      <div class="hp-total"><span>共 <b>${okList.length}</b> 个会话</span><span>本机媒体 <b>${sum.media}</b> 个</span><span><b>${bytes(sum.bytes)}</b></span><span>入库消息 <b>${sum.msgs.toLocaleString()}</b> 条</span></div></div>`;
+    if (badList.length) html += `<div class="small" style="color:var(--danger);margin-top:6px">${badList.length} 个会话预览失败：${badList.map(b => esc(b.err||'')).slice(0,3).join('；')}</div>`;
+    html += (st.length ? '<div style="margin-top:6px">'+st.join(' ')+'</div>' : '');
+    box.innerHTML = html;
+    if (okList.length){
+      $('ckN').textContent = okList.length;
+      $('hNameBtn').textContent = `确认删除这 ${okList.length} 个会话`;
+      $('hConfirmBox').style.display = 'flex';
+      updateHardConfirm();
+    } else box.innerHTML += '<div class="small muted" style="margin-top:6px">没有可预览的会话</div>';
   }catch(e){ box.textContent = '预览失败：'+e.message; }
 }
 
 function fillName(){
-  if (!hardPreviewData || !curGroup) return;
+  if (!hardPreviewList.length) return;
   // 按一下就算「输入」完成：名称由程序填入，emoji 不需要手打
-  $('hNameBtn').textContent = '✓ ' + curGroup.display_name;
+  $('hNameBtn').textContent = '✓ 已确认 ' + hardPreviewList.length + ' 个会话';
   $('hNameBtn').classList.add('confirmed');
   hardReady = true;
   $('hGo').disabled = false;
+  $('hGo').textContent = `彻底删除（${hardPreviewList.length} 个会话）`;
   $('hHint').textContent = '确认完成，可以执行彻底删除';
 }
 
 async function hardDelete(){
-  if (!hardReady || !curGroup) return toast('请先完成上方确认步骤');
-  const name = curGroup.display_name;
+  if (!hardReady || !hardPreviewList.length) return toast('请先完成上方确认步骤');
   const target = $('hTarget').value.trim();
   if (!target) return toast('请填写强制备份目录');
-  let d = hardPreviewData;
-  if (!d || String(d.group.id) !== String(curGroup.id)) d = await api('/api/hard-delete/preview?group_id='+curGroup.id);
-  if (d.wechat_running) return toast('请先完全退出微信（含托盘）后再试');
-  if (!d.allow_hard_delete) return toast('请先到「设置」打开「允许彻底删除」开关');
-  const m = d.media || {};
-  if (!await confirmModal(`即将彻底删除会话「${name}」：\n本机媒体 ${m.count||0} 个（${bytes(m.bytes||0)}）\n入库消息 ${d.messages||0} 条\n\n会先强制备份到：\n${target}\n\n此操作不可恢复，确认继续？`, {danger:true, okText:'彻底删除'})) return;
-  const body = {group_id: Number(curGroup.id), confirm_name: name, target_dir: target};
+  const list = hardPreviewList;
+  if (list.some(d => d.wechat_running)) return toast('请先完全退出微信（含托盘）后再试');
+  if (list.some(d => !d.allow_hard_delete)) return toast('请先到「设置」打开「允许彻底删除」开关');
+  const sum = {media: 0, bytes: 0, msgs: 0};
+  list.forEach(d => { sum.media += (d.media||{}).count||0; sum.bytes += (d.media||{}).bytes||0; sum.msgs += d.messages||0; });
+  const names = list.slice(0, 5).map(d => d.group.display_name).join('、') + (list.length > 5 ? ` 等 ${list.length} 个` : '');
+  if (!await confirmModal(`即将彻底删除 ${list.length} 个会话：\n${names}\n\n本机媒体 ${sum.media} 个（${bytes(sum.bytes)}）\n入库消息 ${sum.msgs.toLocaleString()} 条\n\n会先强制备份到：\n${target}\n\n此操作不可恢复，确认继续？`, {danger:true, okText:'彻底删除'})) return;
+  const body = {items: list.map(d => ({group_id: Number(d.group.id), confirm_name: d.group.display_name})), target_dir: target};
   try{
-    const r = await api('/api/hard-delete', {method:'POST', body});
+    const r = await api('/api/hard-delete/multi', {method:'POST', body});
     const box = $('hProg'), bar = box.firstElementChild;
     box.style.display='block'; box.classList.remove('indet'); bar.style.width='0%';
-    $('hMsg').textContent = '已提交，开始强制备份…';
-    trackTask(r.job_id, {label: `彻底删除「${name}」`, doneLabel: '彻底删除完成',
+    $('hMsg').textContent = `已提交，开始处理 ${list.length} 个会话…`;
+    trackTask(r.job_id, {label: `彻底删除 ${list.length} 个会话`, doneLabel: '彻底删除完成',
       doneMeta: '本机媒体与入库数据已清除',
       onDone: j => {
         if (j.state === 'completed'){
           const s = (j.progress && j.progress.result) || {};
-          $('hMsg').textContent = `完成：删除媒体 ${s.deleted||0} 个，入库消息 ${s.messages_deleted||0} 条；备份目录 ${s.target_dir||target}`;
+          $('hMsg').textContent = `完成：${list.length} 个会话，删除媒体 ${s.deleted||0} 个，入库消息 ${s.messages_deleted||0} 条；失败 ${s.failed||0}`;
           toast('彻底删除完成');
           setTimeout(()=>location.reload(), 3400);
         } else {
@@ -668,12 +708,11 @@ async function hardDelete(){
       }});
     pollJob(r.job_id, j=>{
       const p = j.progress || {}, s = p.stats || {};
-      const indet = !(p.total || p.step_total) && j.state === 'running';
+      const indet = !(p.total || p.step_total || p.group_total) && j.state === 'running';
       box.classList.toggle('indet', indet);
-      if (p.total && !indet) bar.style.width = Math.min(96, p.done/p.total*100)+'%';
-      const phase = p.step_label || (p.phase === 'delete' ? '永久删除' : '强制备份校验');
-      const pos = p.step_total ? `（第 ${p.step_index||1}/${p.step_total} 步）` : '';
-      $('hMsg').textContent = `${phase}${pos} ${p.done||0}/${p.total||0} · 已备份 ${s.backed_up||0} · 已删除 ${s.deleted||0}`;
+      if (p.group_total && !indet) bar.style.width = Math.min(96, ((p.group_index||1)-1)/p.group_total*100 + (p.total ? (p.done||0)/p.total*100/p.group_total : 0)) + '%';
+      const g = p.group ? `「${p.group}」(${p.group_index}/${p.group_total}) ` : '';
+      $('hMsg').textContent = `${g}${p.step_label || ''} ${p.done||0}/${p.total||0} · 已删除 ${s.deleted||0} · 失败 ${s.failed||0}`;
     }, j=>{
       box.classList.remove('indet');
       bar.style.width = j.state === 'completed' ? '100%' : bar.style.width;
@@ -695,6 +734,7 @@ loadForm();
   if (lastG && groupById(lastG)) $('mGroup').value = lastG;
   setRange(['all','today','7d','30d','month','lastmonth','custom'].includes(lastR) ? lastR : 'all');
   renderCtx();
+  resetHardConfirm();
   keyStatus();
 })();
 </script>

@@ -271,9 +271,13 @@ def cancel(job_id):
 
 
 def _recover_orphans():
-    # 服务重启后，上次残留的 running 任务不会再推进，标记为失败，避免阻塞新的同步任务
-    for row in appdb.query("SELECT id FROM jobs WHERE state='running'"):
-        appdb.update_job(row["id"], state="failed", ended_at=appdb.now(), message="服务重启，任务中断")
+    # 服务重启后，上次残留的 running / queued 任务都不会再推进（executor 已重建），
+    # 统一标记为失败。否则若 6 点提交后、真正开跑前进程退出，任务会永远停在 queued，
+    # 而 _tick 与 /api/schedule/run 的"已有定时任务在运行"检查会被它永久挡住，导致后续
+    # 每天 6 点的同步、总结、推送全部静默失效。
+    for row in appdb.query("SELECT id FROM jobs WHERE state IN ('running','queued')"):
+        appdb.update_job(row["id"], state="failed", ended_at=appdb.now(),
+                         message="服务重启，任务中断")
 
 
 _recover_orphans()

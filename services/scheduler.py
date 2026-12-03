@@ -84,6 +84,13 @@ def run_scheduled(job_id, params, progress, cancel):
     sync_first = bool(params.get("sync", True))
     gids = params.get("group_ids") or None
 
+    # 任务真正开始执行后再登记"今天已跑"。之前是在 _tick 提交时就置位，
+    # 若 queued 任务因重启从未真正执行，当天就不会再触发，联动造成漏报。
+    if params.get("mark_day"):
+        appdb.set_setting("sched_last_sync_date", datetime.now().strftime("%Y-%m-%d"))
+    if params.get("mark_week"):
+        appdb.set_setting("sched_last_week_date", datetime.now().strftime("%Y-%m-%d"))
+
     tr = StepTracker(progress, [
         ("sync", "同步所有会话"),
         ("report", "逐群生成报告"),
@@ -246,14 +253,13 @@ def _tick():
         if appdb.query_one("SELECT id FROM jobs WHERE kind='schedule_run' AND state IN ('queued','running')"):
             return
         now = datetime.now()
-        today = now.strftime("%Y-%m-%d")
         parts = []
+        # 注意：这里不再提前置位 sched_last_*_date，改由 run_scheduled 真正开始执行时登记，
+        # 避免任务被提交却未执行（如刚好撞上关机重启）时当天被错误标记为"已跑"而漏掉补跑。
         if s.get("sched_daily_report", "1") == "1" and _daily_due(s, now):
             parts.append("day")
-            appdb.set_setting("sched_last_sync_date", today)
         if s.get("sched_week_enabled", "0") == "1" and _week_due(s, now):
             parts.append("week")
-            appdb.set_setting("sched_last_week_date", today)
         if not parts:
             return
         from jobs import pool
@@ -262,6 +268,8 @@ def _tick():
             "sync": True,
             "push": True,
             "trigger": "timer",
+            "mark_day": "day" in parts,
+            "mark_week": "week" in parts,
         })
     finally:
         _tick_lock.release()

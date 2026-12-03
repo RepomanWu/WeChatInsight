@@ -22,16 +22,30 @@ def _folder_slug(group, period):
 
 
 def _delete_same(group_id, period):
-    """删掉同会话同类型的旧报告（记录 + 目录）：每个会话每种类型只保留最新一份。"""
+    """删掉同会话同类型的旧报告（记录 + 目录）：每个会话每种类型只保留最新一份。
+
+    会话可能被删除后重加（group_id 变化但显示名相同），旧 group_id 的 reports 行会变
+    成孤儿：同名 slug 的报告不清理，下次 INSERT 会撞 UNIQUE 约束导致该群日报生成失败
+    并被静默跳过。因此除了按 group_id 清理，还要把将要写入的 slug 对应残留行一并清掉。
+    """
     rows = appdb.query("SELECT id, dir_path FROM reports WHERE group_id=? AND period_type=?",
                        (group_id, period))
+    group = appdb.query_one("SELECT slug FROM groups WHERE id=?", (group_id,))
+    target_ids = {r["id"] for r in rows}
+    if group:
+        slug = f"{_safe(group['slug'])}_{period}"
+        for r in appdb.query("SELECT id, dir_path FROM reports WHERE slug=?", (slug,)):
+            if r["id"] not in target_ids:
+                rows.append(r)
+                target_ids.add(r["id"])
     root = os.path.abspath(paths.CFG["report_root"])
     for r in rows:
         p = os.path.abspath(r["dir_path"] or "")
         if p and p.startswith(root) and os.path.isdir(p):
             shutil.rmtree(p, ignore_errors=True)
     if rows:
-        appdb.execute("DELETE FROM reports WHERE group_id=? AND period_type=?", (group_id, period))
+        ids = ",".join("?" * len(rows))
+        appdb.execute(f"DELETE FROM reports WHERE id IN ({ids})", tuple(r["id"] for r in rows))
     return len(rows)
 
 

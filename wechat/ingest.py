@@ -241,13 +241,23 @@ def sync_all(progress=None, cancel_check=None, group_ids=None):
         ("fts", "统一重建全文索引"),
     ])
     refreshed = []
+    refresh_failed = []
+    refresh_error = ""
     tr.begin("refresh")
     try:
-        refreshed = bridge.refresh_decrypted_shards(
-            lambda p: tr.update(**strip_steps(p)), cancel_check).get("refreshed", [])
-    except Exception:
-        pass
-    tr.done(f"刷新 {len(refreshed)} 个分片" if refreshed else "镜像已是最新")
+        _rr = bridge.refresh_decrypted_shards(
+            lambda p: tr.update(**strip_steps(p)), cancel_check) or {}
+        refreshed = _rr.get("refreshed", [])
+        refresh_failed = _rr.get("failed", []) or []
+    except Exception as e:
+        # 解密失败不能静默吞掉：否则读到陈旧镜像也会"0 条新消息、0 推送"且无任何提示
+        refresh_error = str(e)[:300]
+    if refresh_error:
+        tr.done(f"刷新解密镜像失败：{refresh_error}")
+    elif refresh_failed:
+        tr.done(f"刷新 {len(refreshed)} 个分片 · {len(refresh_failed)} 个失败：{', '.join(refresh_failed[:5])}")
+    else:
+        tr.done(f"刷新 {len(refreshed)} 个分片" if refreshed else "镜像已是最新")
 
     groups = appdb.query("SELECT id, display_name FROM groups ORDER BY added_at DESC")
     if group_ids:

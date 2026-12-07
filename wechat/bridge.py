@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 import unicodedata
 
 from core import appdb, paths
@@ -295,11 +296,18 @@ def refresh_decrypted_shards(progress=None, cancel_check=None):
         if progress:
             progress({"phase": "decrypt", "shard": name, "index": i + 1,
                       "total": len(stale), "scanned": 0, "inserted": 0})
-        try:
-            ok = decrypt_all.decrypt_db(raw, src, dst)
-        except Exception:
-            ok = False
-        (refreshed if ok else failed).append(name)
+        # 微信写 WAL 时快照可能不稳定，单次失败不可靠 —— 重试几次再放弃
+        ok = False
+        last_err = ""
+        for _attempt in range(3):
+            try:
+                ok = decrypt_all.decrypt_db(raw, src, dst)
+                if ok:
+                    break
+            except Exception as e:
+                last_err = f"{type(e).__name__}: {str(e)[:120]}"
+            time.sleep(0.8)
+        (refreshed if ok else failed).append(name if ok else f"{name}（{last_err or '解密失败'}）")
     if refreshed:
         load_modules()["db"].reset_caches()
     return {"refreshed": refreshed, "failed": failed}

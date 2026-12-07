@@ -100,12 +100,22 @@ def run_scheduled(job_id, params, progress, cancel):
 
     if sync_first:
         tr.begin("sync", message="正在同步所有会话")
+        sync_result = None
+        sync_detail = ""
         try:
-            ingest.sync_all(
+            sync_result = ingest.sync_all(
                 lambda p: tr.update(phase="sync", **strip_steps(p)), cancel)
-            tr.done()
         except Exception as e:
-            tr.done(f"同步失败，继续生成报告：{e}")
+            sync_detail = f"同步失败，继续生成报告：{e}"
+        if isinstance(sync_result, dict):
+            # 解密失败不再静默：0 条新消息往往就是因为镜像没刷出来
+            if sync_result.get("refresh_error"):
+                tr.update(phase="sync", refresh_error=sync_result["refresh_error"])
+            if sync_result.get("decrypt_failed"):
+                tr.update(phase="sync", decrypt_failed=sync_result["decrypt_failed"])
+            sync_detail = (f"同步 {sync_result.get('groups', 0)} 个会话 · "
+                           f"扫描 {sync_result.get('scanned', 0)} · 入库 {sync_result.get('inserted', 0)}")
+        tr.done(sync_detail)
     else:
         tr.skip("sync", "未启用同步")
 

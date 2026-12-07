@@ -300,6 +300,10 @@ def sync_all(progress=None, cancel_check=None, group_ids=None):
     tr.done()
     result = {"groups": total, "scanned": scanned, "inserted": inserted,
               "decrypt_refreshed": refreshed, "details": details[:80]}
+    if refresh_error:
+        result["refresh_error"] = refresh_error
+    if refresh_failed:
+        result["decrypt_failed"] = refresh_failed
     tr.finish(result=result)
     return result
 

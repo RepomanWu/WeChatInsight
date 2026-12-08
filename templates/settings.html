@@ -87,6 +87,19 @@
   <div class="row" style="margin-top:10px">
     <label class="small"><input type="checkbox" id="schedUseLlm" {{ 'checked' if settings.sched_use_llm == '1' }}> 定时报告使用 LLM 叙述（会话多时很慢，默认关闭走规则版）</label>
   </div>
+  <div class="row" style="margin-top:10px">
+    <label class="small"><input type="checkbox" id="schedFetchMedia" {{ 'checked' if settings.sched_fetch_media == '1' }}> 同步/日报时模拟微信客户端点开图片、播放视频、打开文件，触发下载原图/原视频/原文件（增量，仅处理未下载项）</label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <label class="small"><input type="checkbox" id="mediaBackgroundMode" {{ 'checked' if settings.media_background_mode == '1' }}> 后台模式：把微信窗口移到屏幕外，不移动光标、不占用屏幕（仅切换会话时短暂前置几秒）</label>
+  </div>
+  <div class="row" style="margin-top:10px;align-items:center;gap:8px">
+    <span class="small muted">无人值守环境：</span>
+    <span class="small" id="envInfo">检测中…</span>
+    <button class="btn ghost" onclick="checkEnv()">刷新</button>
+    <button class="btn ghost" onclick="keepAlive()">RDP 会话保持</button>
+  </div>
+  <div class="small muted" id="envHint" style="margin-top:4px"></div>
   <div class="row" style="margin-top:12px">
     <button class="btn" onclick="runNow('day')">立即同步并生成日报</button>
     <button class="btn" onclick="runNow('week')">立即同步并生成周报</button>
@@ -216,6 +229,8 @@ async function save(){
       sched_week_day: document.getElementById('schedWeekDay').value,
       sched_week_time: document.getElementById('schedWeekTime').value.trim() || '06:00',
       sched_use_llm: document.getElementById('schedUseLlm').checked ? '1':'0',
+      sched_fetch_media: document.getElementById('schedFetchMedia').checked ? '1':'0',
+      media_background_mode: document.getElementById('mediaBackgroundMode').checked ? '1':'0',
       mail_enabled: document.getElementById('mailEnabled').checked ? '1':'0',
       smtp_host: document.getElementById('smtpHost').value.trim(),
       smtp_port: String(Number(document.getElementById('smtpPort').value || 465)),
@@ -458,7 +473,36 @@ async function runNow(period){
     });
   }catch(e){ msg.textContent = e.message; toast(e.message); }
 }
+async function checkEnv(){
+  const info = document.getElementById('envInfo');
+  const hint = document.getElementById('envHint');
+  try{
+    const d = await api('/api/media/fetch/status?days=1');
+    const e = d.env || {};
+    const parts = [];
+    parts.push(e.interactive ? '<b style="color:#16a34a">桌面可交互</b>' : '<b style="color:#dc2626">桌面已锁屏</b>');
+    if (e.session_id != null) parts.push('会话 ' + e.session_id);
+    parts.push(e.is_admin ? '管理员权限' : '普通权限');
+    info.innerHTML = parts.join(' · ');
+    if (!e.interactive){
+      hint.innerHTML = '锁屏时 UI 自动化无法工作，任务会自动跳过。请关闭「恢复时显示登录屏幕」，或点「RDP 会话保持」后用 RDP 连接再断开。';
+    } else if (!e.is_admin){
+      hint.textContent = '「RDP 会话保持」需要管理员权限运行本程序。';
+    } else {
+      hint.textContent = '当前环境可正常无人值守运行（关显示器不影响，锁屏会影响）。';
+    }
+  }catch(err){ info.textContent = '检测失败：' + err.message; }
+}
+async function keepAlive(){
+  if(!await confirmModal('将把当前会话切回本地控制台（console），用于断开 RDP 后仍保持解锁运行。若你正通过 RDP 操作，连接会立即断开。继续？')) return;
+  try{
+    const r = await api('/api/media/keepalive', {method:'POST'});
+    toast(r.message, r.ok ? 5000 : 9000);
+    checkEnv();
+  }catch(e){ toast(e.message, 8000); }
+}
 loadStatus();
+checkEnv();
 if (document.getElementById('updateUrl').value.trim()) checkVersion(false);
 </script>
 {% endblock %}

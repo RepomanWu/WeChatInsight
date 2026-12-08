@@ -121,7 +121,20 @@
 </div>
 
 <div class="sec" id="sec4">
-  <h3>4. 图片解密预览 / 导出</h3>
+  <h3>4. 补下原图 / 原视频 / 原文件</h3>
+  <p class="small muted">微信不会主动下载历史媒体的原文件。这里模拟你在微信客户端里逐条点开图片、播放视频、打开文件，触发微信自己下载原图/原视频/原文件（增量，只处理未下载项）。运行期间请保持微信窗口可见、桌面不要锁屏；关机漏掉的项下次运行会自动补上。</p>
+  <div class="row" style="margin-top:8px">
+    <button class="btn" onclick="fetchStatus()">查看待下载数量</button>
+    <button class="btn pri" onclick="fetchMedia()">开始补下原文件</button>
+    <span class="small muted" id="fMsg"></span>
+  </div>
+  <div class="small muted" id="fStatus" style="margin-top:8px"></div>
+  <div id="fList" style="max-height:260px;overflow:auto;margin-top:8px"></div>
+  <div class="progress" id="fProg" style="display:none"><div></div></div>
+</div>
+
+<div class="sec" id="sec5">
+  <h3>5. 图片解密预览 / 导出</h3>
   <p class="small muted">备份里的图片已解密成可看的 jpg/png，导出只是再复制一份到独立目录。若个别图片提示缺密钥：保持微信登录，在微信里点开任意一张图片看大图，再点「获取图片密钥」。密钥只取一次，之后可离线解密。</p>
   <div class="row" style="margin-top:8px">
     <span class="small muted" id="kStatus">密钥状态：未知</span>
@@ -141,8 +154,8 @@
   <div class="small muted" id="pMsg" style="margin-top:6px"></div>
 </div>
 
-<div class="sec" id="sec5">
-  <h3>5. 缓存清理</h3>
+<div class="sec" id="sec6">
+  <h3>6. 缓存清理</h3>
   <div class="row">
     <span class="small muted">按当前会话清理缩略图 / 空文件{% if cfg.cloud_sync_dir %}，勾选后包含全局 cache/temp{% endif %}。</span>
     <label class="small"><input type="checkbox" id="cGlobal" checked> 包含全局 cache/temp</label>
@@ -153,8 +166,8 @@
   <div class="small muted" style="margin-top:6px">如提示“删除功能未启用”：请到 <a href="/settings">设置</a> 页打开「允许删除」开关后再试；清理前需完全退出微信。</div>
 </div>
 
-<div class="sec" id="sec6">
-  <h3>6. 隔离区（清理/删除的“回收站”）</h3>
+<div class="sec" id="sec7">
+  <h3>7. 隔离区（清理/删除的“回收站”）</h3>
   <p class="small muted">被「清理」或「备份后删除源文件」移出的文件先放在这里，保留 {{ cfg.quarantine_retention_days }} 天；到期复查 SHA-256 无误才真正删除，期间可随时放弃。</p>
   <div class="row" style="margin:8px 0;align-items:center;gap:14px">
     <span class="small"><b>共 {{ q_summary.count }} 项</b> · 合计 {{ "{:,}".format(q_summary.bytes) }} 字节 · 已到期 {{ q_summary.due }} 项</span>
@@ -180,8 +193,8 @@
   {% else %}<div class="empty">隔离区为空</div>{% endif %}
 </div>
 
-<div class="sec" id="sec7">
-  <h3>7. 彻底删除本机会话数据</h3>
+<div class="sec" id="sec8">
+  <h3>8. 彻底删除本机会话数据</h3>
   <p class="small muted">针对「清理后重新登录微信，图片/文件仍在」：把选定会话的全部本机媒体<b>强制备份并逐个 SHA-256 校验</b>，全部通过后再<b>永久删除</b>本机媒体文件，并删除本工具库中该会话的入库数据与解密副本明文表。<b>删除不可恢复。</b></p>
   <div class="small" style="margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(220,50,50,.08);color:var(--danger,#d33)">
     ⚠ 微信的文字聊天记录保存在加密的 db_storage 中，本工具无法安全修改。<b>文字记录仍需你在微信客户端里用「清空聊天记录」清理。</b>本功能只彻底清除：① 本机媒体文件 ② 本工具入库数据 ③ 解密副本明文表。删除前请完全退出微信（含托盘）。
@@ -559,7 +572,59 @@ async function exportImages(){
   }catch(e){ toast(e.message, 8000); }
 }
 
-/* ================= 5. 缓存清理 ================= */
+/* ================= 4. 补下原图 / 原视频 / 原文件 ================= */
+async function fetchStatus(){
+  const box = $('fList'), st = $('fStatus');
+  box.innerHTML = '<div class="empty">统计中…</div>';
+  try{
+    const d = await api('/api/media/fetch/status?days=30');
+    if (!d.interactive){
+      st.innerHTML = '<span style="color:#c2410c">桌面当前已锁屏或不可交互，模拟点开操作会失败；请先解锁桌面并保持微信窗口可见。</span>';
+    } else {
+      st.textContent = d.total_pending
+        ? `共 ${d.groups.length} 个会话、${d.total_pending} 项媒体未下载原文件`
+        : '所有媒体均已下载原文件';
+    }
+    if (!d.groups.length){ box.innerHTML = '<div class="empty">没有待下载媒体</div>'; return; }
+    box.innerHTML = `<table><thead><tr><th>会话</th><th class="num">待下载</th><th class="num">原图/原视频已有</th><th class="num">仅缩略图</th><th class="num">完全缺失</th></tr></thead><tbody>` +
+      d.groups.map(g=>`<tr><td class="small">${esc(g.name)}</td>
+        <td class="num small"><b>${g.pending}</b></td>
+        <td class="num small">${g.full}</td>
+        <td class="num small">${g.thumb}</td>
+        <td class="num small">${g.missing}</td></tr>`).join('') + '</tbody></table>';
+  }catch(e){ box.innerHTML = '<div class="empty">'+esc(e.message)+'</div>'; }
+}
+async function fetchMedia(){
+  if(!await confirmModal('将模拟在微信客户端里逐条点开图片、播放视频、打开文件，触发微信下载原文件。运行期间请保持微信窗口可见、不要锁屏。继续？')) return;
+  const box = $('fProg'), bar = box.firstElementChild;
+  box.style.display = 'block'; box.classList.remove('indet'); bar.style.width = '0%';
+  $('fMsg').textContent = '提交下载任务…';
+  try{
+    const res = await api('/api/media/fetch', {method:'POST', body:{days:30, max_per_group:120, include_files:true}});
+    trackTask(res.job_id, {label: '补下原文件', doneLabel: '补下完成'});
+    pollJob(res.job_id, j=>{
+      const p = j.progress || {};
+      const indet = !(p.total || p.step_total) && j.state === 'running';
+      box.classList.toggle('indet', indet);
+      if (p.total && !indet) bar.style.width = Math.min(96, p.done/p.total*100)+'%';
+      $('fMsg').textContent = `${stepTip(p)} ${p.group||''} ${p.done||0}/${p.total||0} · 点开 ${p.clicked||0} 项 · 新落盘 ${p.new_files||0} 个`;
+    }, j=>{
+      box.classList.remove('indet');
+      bar.style.width = j.state === 'completed' ? '100%' : bar.style.width;
+      if (j.state === 'completed'){
+        const s = (j.progress && j.progress.result) || {};
+        $('fMsg').textContent = `完成：处理 ${s.groups||0} 个会话 · 点开 ${s.clicked||0} 项 · 新落盘 ${s.new_files||0} 个原文件`;
+        toast('补下完成：新落盘 ' + (s.new_files||0) + ' 个原文件');
+        fetchStatus();
+      } else {
+        $('fMsg').textContent = '失败：' + (j.message||'');
+        toast('补下失败：' + (j.message||''), 8000);
+      }
+    });
+  }catch(e){ toast(e.message, 8000); }
+}
+
+/* ================= 6. 缓存清理 ================= */
 async function cachePreview(){
   const gid = $('mGroup').value;
   const d = await api('/api/cache/preview?group_id='+gid);

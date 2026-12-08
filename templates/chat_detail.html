@@ -91,6 +91,7 @@
   <div class="row" style="justify-content:space-between;margin-bottom:10px">
     <h3 style="margin:0">消息</h3>
     <div class="row">
+      <button class="btn" onclick="exportMedia()">导出原图/视频/文件</button>
       <button class="btn" onclick="exportData('md')">导出 Markdown</button>
       <button class="btn" onclick="exportData('csv')">导出 CSV</button>
     </div>
@@ -130,6 +131,9 @@
 </div>
 {% endblock %}
 {% block scripts %}
+<style>
+.wi-thumb{max-height:90px;max-width:240px;border-radius:8px;cursor:pointer;vertical-align:middle;margin-right:6px;border:1px solid var(--line)}
+</style>
 <script>
 const GID = {{ group.id }};
 // 该会话最早一条消息的时间戳；「全部」模式下生成报告从这里开始到现在
@@ -197,7 +201,7 @@ async function load(off){
         <td class="small muted num">${esc(m.time)}</td>
         <td class="small">${esc(m.sender_name || '')}</td>
         <td><span class="tag">${esc(typeLabel(m.type))}</span></td>
-        <td class="msg-body">${esc(m.body || '')}</td>
+        <td class="msg-body">${renderMsg(m)}</td>
         <td><button class="btn ghost" onclick="showContext('${esc(m.shard)}', ${m.local_id})">上下文</button></td>
       </tr>`).join('') + '</tbody></table></div>';
     pager();
@@ -223,11 +227,98 @@ function exportData(fmt){
 async function showContext(shard, localId){
   try {
     const r = await api(`/api/messages/context?group_id=${GID}&shard=${encodeURIComponent(shard)}&local_id=${localId}&before=20&after=20`);
-    const render = m => `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="small muted">${esc(m.time)} · ${esc(m.sender_name||'')}</div><div class="msg-body">${esc(m.body||'')}</div></div>`;
+    const render = m => `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="small muted">${esc(m.time)} · ${esc(m.sender_name||'')}</div><div class="msg-body">${renderMsg(m)}</div></div>`;
     const target = r.target ? `<div style="background:var(--warn-soft);border-left:3px solid var(--warn);padding:10px 12px;margin:8px 0">${render(r.target)}</div>` : '';
     document.getElementById('contextBody').innerHTML = r.before.map(render).join('') + target + r.after.map(render).join('');
     openModal('contextModal');
   } catch(e){ toast(e.message); }
+}
+function renderMsg(m){
+  const md = m.media;
+  if (m.type === '3' && md){
+    // 图片：缩略图 + 点击看原图
+    let html = '';
+    if (md.thumb_rel){
+      html += `<img class="wi-thumb" src="/api/media/serve?rel=${encodeURIComponent(md.thumb_rel)}" onclick="openLightbox('${encodeURIComponent(md.full_rel||'')}', '${esc(md.name||'')}')" onerror="this.style.display='none'" loading="lazy">`;
+    }
+    if (md.status === 'missing' || (!md.thumb_rel)) html += `<span class="small muted">${esc(md.hint||'未下载')}</span>`;
+    else if (md.status === 'thumb') html += `<span class="tag warn">仅缩略图 · ${esc(md.hint||'')}</span>`;
+    else if (md.download_rel) html += ` <a class="small" href="/api/media/serve?download=1&rel=${encodeURIComponent(md.download_rel)}">下载原图</a>`;
+    return (html || esc(m.body||''));
+  }
+  if (m.type === '43' && md){
+    // 视频：封面 + 播放/下载
+    let html = '';
+    if (md.thumb_rel){
+      html += `<img class="wi-thumb" onclick="playVideo('${encodeURIComponent(md.full_rel||'')}', this)" src="/api/media/serve?rel=${encodeURIComponent(md.thumb_rel)}" onerror="this.style.display='none'" loading="lazy">`;
+    }
+    if (md.status === 'full' && md.full_rel){
+      html += ` <a class="small" href="/api/media/serve?download=1&rel=${encodeURIComponent(md.download_rel||md.full_rel)}">${md.original ? '下载原视频' : '下载视频'}</a>`;
+    } else if (md.status === 'missing' || !md.thumb_rel){
+      html += `<span class="small muted">${esc(md.hint||'未下载')}</span>`;
+    } else {
+      html += `<span class="tag warn">仅封面 · ${esc(md.hint||'')}</span>`;
+    }
+    return (html || esc(m.body||''));
+  }
+  if (m.type === '49' && md && (md.download_rel || md.name)){
+    // 文件：名称 + 大小 + 下载
+    let html = `<b>${esc(md.name || m.body || '附件')}</b>`;
+    if (md.size) html += ` <span class="small muted">${bytes(md.size)}</span>`;
+    if (md.download_rel) html += ` <a class="small" href="/api/media/serve?download=1&rel=${encodeURIComponent(md.download_rel)}">下载</a>`;
+    if (md.status === 'missing') html += ` <span class="tag warn">未下载</span> <span class="small muted">${esc(md.hint||'')}</span>`;
+    return html;
+  }
+  return esc(m.body || '');
+}
+function openLightbox(rel, name){
+  if (!rel) return toast('本地没有原图，请在微信中打开原图后重试');
+  // onclick 已对 rel 编码过一次，这里先解码再统一编码，避免双重编码（%255C）
+  fetch('/api/media/serve?rel=' + encodeURIComponent(decodeURIComponent(rel)))
+    .then(async r => {
+      if (!r.ok){ let msg='预览失败'; try{ const j=await r.json(); msg=j.error||msg; }catch(e){} throw new Error(msg); }
+      return r.blob();
+    })
+    .then(blob => {
+      const url = URL.createObjectURL(blob);
+      const ov = document.createElement('div');
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:9999;display:flex;align-items:center;justify-content:center;cursor:zoom-out';
+      const img = document.createElement('img');
+      img.src = url; img.style.cssText = 'max-width:92vw;max-height:92vh;box-shadow:0 8px 40px rgba(0,0,0,.6);border-radius:6px';
+      const cap = document.createElement('div');
+      cap.textContent = name || ''; cap.style.cssText = 'position:absolute;bottom:18px;color:#fff;font-size:13px;opacity:.85';
+      ov.appendChild(img); ov.appendChild(cap);
+      ov.onclick = ()=>{ URL.revokeObjectURL(url); ov.remove(); };
+      document.body.appendChild(ov);
+    })
+    .catch(e => toast(e.message, 8000));
+}
+function playVideo(rel, img){
+  if (!rel) return toast('本地没有原视频，请在微信中打开该视频后重试');
+  const wrap = img.closest('.msg-body');
+  const vid = document.createElement('video');
+  vid.controls = true; vid.autoplay = true;
+  vid.style.cssText = 'max-width:100%;max-height:420px;border-radius:9px';
+  vid.src = '/api/media/serve?rel=' + encodeURIComponent(decodeURIComponent(rel));
+  const dl = wrap ? wrap.querySelector('a') : null;
+  if (img) img.replaceWith(vid);
+  if (dl) dl.insertAdjacentElement('afterend', vid);
+  return vid;
+}
+async function exportMedia(){
+  const r = timeSeg.getRange();
+  if (r.start == null){ toast('请先选择时间范围（不用「全部」）'); return; }
+  const ok = await confirmModal('导出原图/视频/文件',
+    `将导出当前会话 ${r.label} 区间内的原始图片（解密为 jpg/原图）、原视频与文件附件。\n本地未下载的文件会显示跳过。`);
+  if (!ok) return;
+  const body = {group_id: GID, target_dir: '{{ cfg.backup_root }}\\_originals', kinds:['image','video','file']};
+  const rr = timeSeg.getRange();
+  if (rr.start != null) body.start_ts = rr.start;
+  if (rr.end != null) body.end_ts = rr.end;
+  try{
+    const res = await api('/api/media/export', {method:'POST', body});
+    trackTask(res.job_id, {label: '导出原图/视频/文件', doneLabel: '导出完成', doneMeta: '原图/视频/文件已导出，请在任务中心查看结果'});
+  }catch(e){ toast(e.message); }
 }
 function openReportModal(){
   const r = timeSeg.getRange();

@@ -3,6 +3,7 @@ import time
 from datetime import datetime
 
 from core import appdb
+from wechat import media_resolve
 
 
 def ts_str(ts):
@@ -82,7 +83,8 @@ def search_messages(group_id, start_ts=None, end_ts=None, q=None, topic_id=None,
     )
     if desc:
         rows.reverse()
-    return {"total": total, "items": [enrich(r) for r in rows]}
+    items = [enrich(r) for r in rows]
+    return {"total": total, "items": media_resolve.attach_media(items)}
 
 
 def list_senders(group_id, limit=300):
@@ -112,10 +114,13 @@ def context(group_id, shard, local_id, before=20, after=20):
         "ORDER BY create_time ASC, id ASC LIMIT ?",
         (group_id, target["create_time"], target["create_time"], target["id"], int(after)),
     )
+    target_row = enrich(target)
+    before = media_resolve.attach_media([enrich(r) for r in prev])
+    after = media_resolve.attach_media([enrich(r) for r in nxt])
     return {
-        "target": enrich(target),
-        "before": [enrich(r) for r in prev],
-        "after": [enrich(r) for r in nxt],
+        "target": target_row,
+        "before": before,
+        "after": after,
     }
 
 

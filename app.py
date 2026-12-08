@@ -13,7 +13,7 @@ from flask import Flask, Response, abort, jsonify, redirect, render_template, re
 from core import appdb, paths
 from jobs import pool
 from services import backup, digest, hard_delete, llm, qa, quarantine, reports, scheduler
-from wechat import bridge, imagedec, ingest, media_index, search
+from wechat import bridge, imagedec, ingest, media_index, media_resolve, search
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
 APP_VERSION = "1.0.1"
@@ -423,7 +423,9 @@ def api_group_add_batch():
 def api_group_sync(gid):
     if not appdb.query_one("SELECT id FROM groups WHERE id=?", (gid,)):
         abort(404)
-    return jsonify({"job_id": pool.submit("sync", {"group_id": gid})})
+    data = request.get_json(silent=True) or {}
+    return jsonify({"job_id": pool.submit(
+        "sync", {"group_id": gid, "fetch_media": bool(data.get("fetch_media", True))})})
 
 
 @app.post("/api/groups/sync_all")
@@ -432,7 +434,47 @@ def api_groups_sync_all():
         return jsonify({"error": "还没有纳管会话"}), 400
     if appdb.query_one("SELECT id FROM jobs WHERE state='running' AND kind IN ('sync','sync_all')"):
         return jsonify({"error": "已有同步任务在运行，请稍后再试"}), 409
-    return jsonify({"job_id": pool.submit("sync_all", {})})
+    data = request.get_json(silent=True) or {}
+    return jsonify({"job_id": pool.submit(
+        "sync_all", {"fetch_media": bool(data.get("fetch_media", True))})})
+
+
+@app.post("/api/media/fetch")
+def api_media_fetch():
+    """手动触发：模拟微信客户端点开所有未下载的图片/视频/文件（增量）。"""
+    data = request.get_json(silent=True) or {}
+    if appdb.query_one("SELECT id FROM jobs WHERE kind='media_fetch' AND state IN ('queued','running')"):
+        return jsonify({"error": "已有媒体下载任务在运行"}), 409
+    params = {
+        "group_ids": [int(g) for g in data.get("group_ids") or []] or None,
+        "days": int(data.get("days") or 30),
+        "max_per_group": int(data.get("max_per_group") or 120),
+        "include_files": bool(data.get("include_files", True)),
+        "background": data.get("background"),
+    }
+    return jsonify({"job_id": pool.submit("media_fetch", params)})
+
+
+@app.get("/api/media/fetch/status")
+def api_media_fetch_status():
+    """未下载媒体概览：哪些会话还有多少待下载。"""
+    from wechat import media_sync
+    from core import unattended
+    days = request.args.get("days", type=int) or 30
+    groups = media_sync.pending_groups(days=days)
+    total = sum(g["pending"] for g in groups)
+    return jsonify({"days": days, "total_pending": total, "groups": groups,
+                    "interactive": media_sync.desktop_interactive(),
+                    "background": appdb.get_setting("media_background_mode", "1") == "1",
+                    "env": unattended.status()})
+
+
+@app.post("/api/media/keepalive")
+def api_media_keepalive():
+    """RDP 会话保持：把当前会话切回 console，断开 RDP 后仍保持解锁运行。"""
+    from core import unattended
+    ok, msg = unattended.keep_session_alive()
+    return jsonify({"ok": ok, "message": msg, "env": unattended.status()})
 
 
 @app.post("/api/schedule/run")
@@ -764,10 +806,65 @@ def api_media_preview():
     return resp
 
 
+# 媒体原文件预览/下载：.dat 加密图片走解密，其余（mp4/jpg/pdf 等明文）直接 send_file
+_SERVE_MIME = {
+    "mp4": "video/mp4", "webm": "video/webm", "mov": "video/quicktime",
+    "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif", "webp": "image/webp",
+    "pdf": "application/pdf", "wav": "audio/wav", "mp3": "audio/mpeg", "zip": "application/zip",
+}
+
+
+def _safe_rel(rel):
+    account = os.path.realpath(paths.account_root())
+    target = os.path.realpath(os.path.join(account, rel or ""))
+    if not (target == account or target.startswith(account + os.sep)):
+        abort(403)
+    return target
+
+
+@app.get("/api/media/serve")
+def api_media_serve():
+    rel = request.args.get("rel", "")
+    if not rel:
+        return jsonify({"error": "缺少 rel 参数"}), 400
+    target = _safe_rel(rel)
+    if not os.path.isfile(target):
+        return jsonify({"error": "文件不存在", "rel": rel}), 404
+    ext = os.path.splitext(target)[1].lstrip(".").lower()
+    if ext == "dat":
+        try:
+            data, dext = imagedec.decrypt_file_preview(target)
+        except RuntimeError as e:
+            return jsonify({"error": str(e), "hint": imagedec.HINT}), 409
+        mime = imagedec.MIME.get(dext)
+        if not mime:
+            return jsonify({"error": "该图片为微信私有格式，无法转码预览（需安装 ffmpeg）", "ext": dext}), 415
+        resp = Response(data, mimetype=mime)
+        if request.args.get("download"):
+            fn = os.path.splitext(os.path.basename(target))[0] + "." + dext
+            resp.headers["Content-Disposition"] = "attachment; filename=%s" % fn
+        return resp
+    mime = _SERVE_MIME.get(ext) or "application/octet-stream"
+    if request.args.get("download"):
+        return send_file(target, mimetype=mime, as_attachment=True,
+                         download_name=os.path.basename(target))
+    return send_file(target, mimetype=mime)
+
+
+@app.post("/api/media/export")
+def api_media_export():
+    data = request.get_json(force=True)
+    gid = int(data["group_id"])
+    if not appdb.query_one("SELECT id FROM groups WHERE id=?", (gid,)):
+        return jsonify({"error": "会话不存在"}), 400
+    return jsonify({"job_id": pool.submit("media_export", data)})
+
+
 @app.post("/api/media/export-images")
 def api_media_export_images():
     data = request.get_json(force=True)
-    return jsonify({"job_id": pool.submit("image_export", data)})
+    data.setdefault("kinds", ["image"])
+    return jsonify({"job_id": pool.submit("media_export", data)})
 
 
 @app.post("/api/backup")

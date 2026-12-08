@@ -1,10 +1,11 @@
+import os
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 from core import appdb
 from core.progress import StepTracker, fail_snapshot, strip_steps
 from services import backup, cache_clean, hard_delete, scheduler
-from wechat import imagedec, ingest
+from wechat import imagedec, ingest, media_resolve
 
 _executor = ThreadPoolExecutor(max_workers=2)
 _change_lock = __import__("threading").Lock()
@@ -33,6 +34,8 @@ def _handler(kind):
         "cache_clean": _cache_clean,
         "hard_delete": _hard_delete,
         "image_export": _image_export,
+        "media_export": _media_export,
+        "media_fetch": _media_fetch,
         "image_key": _image_key,
         "schedule_run": _schedule_run,
         "report_all": _report_all,
@@ -42,11 +45,23 @@ def _handler(kind):
 
 def _sync(job_id, params, progress, cancel):
     result = ingest.sync_group(int(params["group_id"]), progress, cancel)
+    # 单群同步后同样补下该会话未下载的图片/视频/文件原文件（增量）
+    if params.get("fetch_media", True):
+        result = dict(result or {})
+        try:
+            from wechat import media_sync
+            result["media"] = media_sync.fetch_all(
+                group_ids=[int(params["group_id"])],
+                progress=(lambda p: progress({"phase": "media", **p})) if progress else None,
+                cancel=cancel)
+        except Exception as e:
+            result["media"] = {"error": str(e)[:200]}
     return result
 
 
 def _sync_all(job_id, params, progress, cancel):
-    return ingest.sync_all(progress, cancel, params.get("group_ids"))
+    return ingest.sync_all(progress, cancel, params.get("group_ids"),
+                           fetch_media=bool(params.get("fetch_media", True)))
 
 
 def _schedule_run(job_id, params, progress, cancel):
@@ -114,6 +129,47 @@ def _image_export(job_id, params, progress, cancel):
             merged[key] += int(stats.get(key) or 0)
     merged["target"] = params["target_dir"]
     return merged
+
+
+def _media_export(job_id, params, progress, cancel):
+    """导出某群某时间范围的原始媒体（图片解密/视频/文件），支持 kinds 过滤。"""
+    gid = int(params.get("group_id") or 0)
+    if not gid or not params.get("target_dir"):
+        raise ValueError("缺少 group_id 或 target_dir")
+    row = appdb.query_one("SELECT * FROM groups WHERE id=?", (gid,))
+    if not row:
+        raise ValueError("会话不存在")
+    from wechat import bridge
+    sub = bridge.backup_folder(row)
+    target = os.path.join(params["target_dir"], sub)
+    return media_resolve.export_group_media(
+        gid, params.get("start_ts"), params.get("end_ts"), target,
+        kinds=params.get("kinds"), progress=progress, cancel=cancel)
+
+
+def _media_fetch(job_id, params, progress, cancel):
+    """模拟微信客户端点开图片/播放视频/打开文件，触发下载原文件（增量）。"""
+    from wechat import media_sync
+    tr = StepTracker(progress, [("fetch", "模拟点开媒体触发下载")])
+    tr.begin("fetch", done=0, total=0)
+    try:
+        result = media_sync.fetch_all(
+            group_ids=params.get("group_ids"),
+            days=int(params.get("days") or 30),
+            max_per_group=int(params.get("max_per_group") or 120),
+            include_files=bool(params.get("include_files", True)),
+            background=params.get("background"),
+            progress=lambda p: tr.update(**strip_steps(p)), cancel=cancel)
+    except Exception as e:
+        tr.done(f"失败：{str(e)[:200]}")
+        raise
+    if result.get("skipped"):
+        tr.done(result.get("reason") or "已跳过")
+    else:
+        tr.done(f"处理 {result.get('groups', 0)} 个会话 · 点开 {result.get('clicked', 0)} 项 · "
+                f"新落盘 {result.get('new_files', 0)} 个原文件")
+    tr.finish(result=result)
+    return result
 
 
 def _report_all(job_id, params, progress, cancel):

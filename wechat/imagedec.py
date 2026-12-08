@@ -367,6 +367,76 @@ def decrypt_bytes(data, aes=None, xor=None):
     return out, _ext(out)
 
 
+def _ffmpeg_exe():
+    """返回可用的 ffmpeg 路径：优先 imageio-ffmpeg 自带二进制，其次 PATH。"""
+    try:
+        import imageio_ffmpeg
+        p = imageio_ffmpeg.get_ffmpeg_exe()
+        if p and os.path.isfile(p):
+            return p
+    except Exception:
+        pass
+    import shutil
+    return shutil.which("ffmpeg")
+
+
+def wxgf_to_image(data):
+    """把 WXGF（微信私有 HEVC 裸流）转成可预览的 jpg/png/gif。
+
+    返回 (bytes, ext)；ffmpeg 不可用或转码失败返回 (None, None)。
+    WXGF 结构：前 4 字节 'wxgf' + 若干字节头部，其后为 HEVC 裸流（含 VPS/SPS/PPS NAL）。
+    实测从 offset 12 开始按 hevc 裸流解码可稳定出首帧。
+    """
+    if not data or data[:4] != b"wxgf":
+        return None, None
+    ffmpeg = _ffmpeg_exe()
+    if not ffmpeg:
+        return None, None
+    import subprocess
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="wxgf_")
+    try:
+        # 定位第一个 NAL 起始码，优先从这里切（比固定 12 更稳）
+        start = data.find(b"\x00\x00\x00\x01")
+        if start < 0:
+            start = 12
+        raw = data[start:]
+        src = os.path.join(tmp, "in.h265")
+        with open(src, "wb") as f:
+            f.write(raw)
+        # 先尝试输出 gif（多帧动图），失败再出首帧 jpg
+        for ext, args in (("gif", ["-f", "gif"]), ("jpg", ["-frames:v", "1", "-f", "image2"])):
+            dst = os.path.join(tmp, "out." + ext)
+            try:
+                subprocess.run([ffmpeg, "-y", "-f", "hevc", "-i", src] + args + [dst],
+                               capture_output=True, timeout=40,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except Exception:
+                continue
+            if os.path.isfile(dst) and os.path.getsize(dst) > 0:
+                with open(dst, "rb") as f:
+                    return f.read(), ext
+        return None, None
+    finally:
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def decrypt_file_preview(dat_path):
+    """解密 .dat 并保证返回可预览格式：wxgf 自动经 ffmpeg 转 jpg/gif。
+
+    返回 (bytes, ext)；无法预览时 ext 为 'wxgf'/'bin'（调用方据此提示）。
+    """
+    data, ext = decrypt_file(dat_path)
+    if ext in ("jpg", "png", "gif", "webp"):
+        return data, ext
+    if ext == "wxgf":
+        out, oext = wxgf_to_image(data)
+        if out:
+            return out, oext
+    return data, ext
+
+
 def sniff_decrypted_ext(dat_path):
     """轻量嗅探：只读文件头部少量字节并解密首块，返回可预览的扩展名。
 

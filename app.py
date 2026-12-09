@@ -423,9 +423,7 @@ def api_group_add_batch():
 def api_group_sync(gid):
     if not appdb.query_one("SELECT id FROM groups WHERE id=?", (gid,)):
         abort(404)
-    data = request.get_json(silent=True) or {}
-    return jsonify({"job_id": pool.submit(
-        "sync", {"group_id": gid, "fetch_media": bool(data.get("fetch_media", True))})})
+    return jsonify({"job_id": pool.submit("sync", {"group_id": gid})})
 
 
 @app.post("/api/groups/sync_all")
@@ -434,47 +432,7 @@ def api_groups_sync_all():
         return jsonify({"error": "还没有纳管会话"}), 400
     if appdb.query_one("SELECT id FROM jobs WHERE state='running' AND kind IN ('sync','sync_all')"):
         return jsonify({"error": "已有同步任务在运行，请稍后再试"}), 409
-    data = request.get_json(silent=True) or {}
-    return jsonify({"job_id": pool.submit(
-        "sync_all", {"fetch_media": bool(data.get("fetch_media", True))})})
-
-
-@app.post("/api/media/fetch")
-def api_media_fetch():
-    """手动触发：模拟微信客户端点开所有未下载的图片/视频/文件（增量）。"""
-    data = request.get_json(silent=True) or {}
-    if appdb.query_one("SELECT id FROM jobs WHERE kind='media_fetch' AND state IN ('queued','running')"):
-        return jsonify({"error": "已有媒体下载任务在运行"}), 409
-    params = {
-        "group_ids": [int(g) for g in data.get("group_ids") or []] or None,
-        "days": int(data.get("days") or 30),
-        "max_per_group": int(data.get("max_per_group") or 120),
-        "include_files": bool(data.get("include_files", True)),
-        "background": data.get("background"),
-    }
-    return jsonify({"job_id": pool.submit("media_fetch", params)})
-
-
-@app.get("/api/media/fetch/status")
-def api_media_fetch_status():
-    """未下载媒体概览：哪些会话还有多少待下载。"""
-    from wechat import media_sync
-    from core import unattended
-    days = request.args.get("days", type=int) or 30
-    groups = media_sync.pending_groups(days=days)
-    total = sum(g["pending"] for g in groups)
-    return jsonify({"days": days, "total_pending": total, "groups": groups,
-                    "interactive": media_sync.desktop_interactive(),
-                    "background": appdb.get_setting("media_background_mode", "1") == "1",
-                    "env": unattended.status()})
-
-
-@app.post("/api/media/keepalive")
-def api_media_keepalive():
-    """RDP 会话保持：把当前会话切回 console，断开 RDP 后仍保持解锁运行。"""
-    from core import unattended
-    ok, msg = unattended.keep_session_alive()
-    return jsonify({"ok": ok, "message": msg, "env": unattended.status()})
+    return jsonify({"job_id": pool.submit("sync_all", {})})
 
 
 @app.post("/api/schedule/run")

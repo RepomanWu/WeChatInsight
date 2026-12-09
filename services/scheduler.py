@@ -93,15 +93,10 @@ def run_scheduled(job_id, params, progress, cancel):
 
     tr = StepTracker(progress, [
         ("sync", "同步所有会话"),
-        ("media", "下载原图/原视频/原文件"),
         ("report", "逐群生成报告"),
         ("zip", "打包报告附件"),
         ("push", "推送通知"),
     ])
-
-    fetch_media = params.get("fetch_media")
-    if fetch_media is None:
-        fetch_media = appdb.get_setting("sched_fetch_media", "1") == "1"
 
     if sync_first:
         tr.begin("sync", message="正在同步所有会话")
@@ -109,8 +104,7 @@ def run_scheduled(job_id, params, progress, cancel):
         sync_detail = ""
         try:
             sync_result = ingest.sync_all(
-                lambda p: tr.update(phase="sync", **strip_steps(p)), cancel,
-                fetch_media=fetch_media)
+                lambda p: tr.update(phase="sync", **strip_steps(p)), cancel)
         except Exception as e:
             sync_detail = f"同步失败，继续生成报告：{e}"
         if isinstance(sync_result, dict):
@@ -121,30 +115,9 @@ def run_scheduled(job_id, params, progress, cancel):
                 tr.update(phase="sync", decrypt_failed=sync_result["decrypt_failed"])
             sync_detail = (f"同步 {sync_result.get('groups', 0)} 个会话 · "
                            f"扫描 {sync_result.get('scanned', 0)} · 入库 {sync_result.get('inserted', 0)}")
-            mr = sync_result.get("media")
-            if isinstance(mr, dict):
-                sync_detail += f" · 媒体新落盘 {mr.get('new_files', 0)} 个"
         tr.done(sync_detail)
-        tr.skip("media", "已在同步步骤内完成" if fetch_media else "未启用")
     else:
         tr.skip("sync", "未启用同步")
-        # 不同步消息时仍要补下媒体原文件（关机漏跑的增量项）
-        if fetch_media:
-            tr.begin("media", message="正在模拟微信客户端下载原文件")
-            try:
-                from wechat import media_sync
-                mr = media_sync.fetch_all(
-                    group_ids=gids, progress=lambda p: tr.update(phase="media", **strip_steps(p)),
-                    cancel=cancel)
-                if mr.get("skipped"):
-                    tr.done(mr.get("reason") or "已跳过")
-                else:
-                    tr.done(f"处理 {mr.get('groups', 0)} 个会话 · 点开 {mr.get('clicked', 0)} 项 · "
-                            f"新落盘 {mr.get('new_files', 0)} 个原文件")
-            except Exception as e:
-                tr.done(f"媒体下载失败：{str(e)[:200]}")
-        else:
-            tr.skip("media", "未启用")
 
     groups = appdb.query("SELECT id, display_name FROM groups ORDER BY added_at DESC")
     if gids:
@@ -330,40 +303,6 @@ def start(app=None):
     _stop.clear()
     _thread = threading.Thread(target=_loop, name="wechatinsight-scheduler", daemon=True)
     _thread.start()
-    _catch_up_media()
-
-
-def _catch_up_media():
-    """服务启动（开机）后补跑未完成的媒体下载。
-
-    微信不会主动下载历史媒体的原文件，关机期间漏掉的下载不会自己补上；
-    这里在启动后延迟一段时间（等微信登录、界面就绪）检查是否仍有未下载项，
-    有则提交一次增量媒体下载任务。
-    """
-    if appdb.get_setting("sched_fetch_media", "1") != "1":
-        return
-
-    def worker():
-        # 开机后微信需要时间自动登录并渲染窗口，先等 3 分钟再判断
-        if _stop.wait(180):
-            return
-        try:
-            from wechat import media_sync
-            if not media_sync.desktop_interactive():
-                return
-            pending = media_sync.pending_groups(days=30)
-            if not pending:
-                return
-            from jobs import pool
-            if appdb.query_one("SELECT id FROM jobs WHERE kind IN ('media_fetch','schedule_run') "
-                               "AND state IN ('queued','running')"):
-                return
-            pool.submit("media_fetch", {"days": 30, "max_per_group": 120,
-                                        "include_files": True, "trigger": "startup"})
-        except Exception:
-            traceback.print_exc()
-
-    threading.Thread(target=worker, name="wechatinsight-media-catchup", daemon=True).start()
 
 
 def stop():

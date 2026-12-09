@@ -35,7 +35,6 @@ def _handler(kind):
         "hard_delete": _hard_delete,
         "image_export": _image_export,
         "media_export": _media_export,
-        "media_fetch": _media_fetch,
         "image_key": _image_key,
         "schedule_run": _schedule_run,
         "report_all": _report_all,
@@ -44,24 +43,11 @@ def _handler(kind):
 
 
 def _sync(job_id, params, progress, cancel):
-    result = ingest.sync_group(int(params["group_id"]), progress, cancel)
-    # 单群同步后同样补下该会话未下载的图片/视频/文件原文件（增量）
-    if params.get("fetch_media", True):
-        result = dict(result or {})
-        try:
-            from wechat import media_sync
-            result["media"] = media_sync.fetch_all(
-                group_ids=[int(params["group_id"])],
-                progress=(lambda p: progress({"phase": "media", **p})) if progress else None,
-                cancel=cancel)
-        except Exception as e:
-            result["media"] = {"error": str(e)[:200]}
-    return result
+    return ingest.sync_group(int(params["group_id"]), progress, cancel)
 
 
 def _sync_all(job_id, params, progress, cancel):
-    return ingest.sync_all(progress, cancel, params.get("group_ids"),
-                           fetch_media=bool(params.get("fetch_media", True)))
+    return ingest.sync_all(progress, cancel, params.get("group_ids"))
 
 
 def _schedule_run(job_id, params, progress, cancel):
@@ -145,31 +131,6 @@ def _media_export(job_id, params, progress, cancel):
     return media_resolve.export_group_media(
         gid, params.get("start_ts"), params.get("end_ts"), target,
         kinds=params.get("kinds"), progress=progress, cancel=cancel)
-
-
-def _media_fetch(job_id, params, progress, cancel):
-    """模拟微信客户端点开图片/播放视频/打开文件，触发下载原文件（增量）。"""
-    from wechat import media_sync
-    tr = StepTracker(progress, [("fetch", "模拟点开媒体触发下载")])
-    tr.begin("fetch", done=0, total=0)
-    try:
-        result = media_sync.fetch_all(
-            group_ids=params.get("group_ids"),
-            days=int(params.get("days") or 30),
-            max_per_group=int(params.get("max_per_group") or 120),
-            include_files=bool(params.get("include_files", True)),
-            background=params.get("background"),
-            progress=lambda p: tr.update(**strip_steps(p)), cancel=cancel)
-    except Exception as e:
-        tr.done(f"失败：{str(e)[:200]}")
-        raise
-    if result.get("skipped"):
-        tr.done(result.get("reason") or "已跳过")
-    else:
-        tr.done(f"处理 {result.get('groups', 0)} 个会话 · 点开 {result.get('clicked', 0)} 项 · "
-                f"新落盘 {result.get('new_files', 0)} 个原文件")
-    tr.finish(result=result)
-    return result
 
 
 def _report_all(job_id, params, progress, cancel):

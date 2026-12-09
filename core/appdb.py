@@ -98,14 +98,6 @@ CREATE TABLE IF NOT EXISTS sync_state (
   updated_at INTEGER,
   PRIMARY KEY(group_id, shard)
 );
-CREATE TABLE IF NOT EXISTS media_fetch_state (
-  group_id INTEGER PRIMARY KEY,
-  pending_before INTEGER DEFAULT 0,
-  pending_after INTEGER DEFAULT 0,
-  clicked INTEGER DEFAULT 0,
-  new_files INTEGER DEFAULT 0,
-  updated_at INTEGER
-);
 CREATE TABLE IF NOT EXISTS topics (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   group_id INTEGER NOT NULL,
@@ -214,8 +206,6 @@ DEFAULT_SETTINGS = {
     "sched_week_day": "1",
     "sched_week_time": "06:00",
     "sched_use_llm": "0",
-    "sched_fetch_media": "1",
-    "media_background_mode": "1",
     "sched_last_sync_date": "",
     "sched_last_week_date": "",
     "mail_enabled": "0",

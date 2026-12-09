@@ -230,18 +230,15 @@ def sync_group(group_id, progress=None, cancel_check=None, refresh=True, rebuild
     return {"scanned": scanned, "inserted": inserted, "decrypt_refreshed": refreshed}
 
 
-def sync_all(progress=None, cancel_check=None, group_ids=None, fetch_media=False):
+def sync_all(progress=None, cancel_check=None, group_ids=None):
     """一键同步全部已纳管会话：解密镜像只刷新一次，FTS 索引最后统一重建。
 
     group_ids 非空时只同步这些会话（批量加入后用）。
-    fetch_media=True 时在同步完成后模拟微信客户端逐条点开图片/视频/文件，
-    触发微信下载原文件（增量：只处理仍未下载的媒体）。
     """
     tr = StepTracker(progress, [
         ("refresh", "刷新解密镜像"),
         ("groups", "逐会话同步消息"),
         ("fts", "统一重建全文索引"),
-        ("media", "下载原图/原视频/原文件"),
     ])
     refreshed = []
     refresh_failed = []
@@ -308,29 +305,8 @@ def sync_all(progress=None, cancel_check=None, group_ids=None, fetch_media=False
     except Exception:
         pass
 
-    media_result = None
-    if fetch_media:
-        tr.begin("media", message="正在模拟微信客户端下载原文件")
-        try:
-            from wechat import media_sync
-            media_result = media_sync.fetch_all(
-                group_ids=group_ids, progress=lambda p: tr.update(**strip_steps(p)),
-                cancel=cancel_check)
-            if media_result.get("skipped"):
-                tr.done(media_result.get("reason") or "已跳过")
-            else:
-                tr.done(f"处理 {media_result.get('groups', 0)} 个会话 · "
-                        f"点开 {media_result.get('clicked', 0)} 项 · "
-                        f"新落盘 {media_result.get('new_files', 0)} 个原文件")
-        except Exception as e:
-            tr.done(f"媒体下载失败：{str(e)[:200]}")
-    else:
-        tr.skip("media", "未启用")
-
     result = {"groups": total, "scanned": scanned, "inserted": inserted,
               "decrypt_refreshed": refreshed, "details": details[:80]}
-    if media_result is not None:
-        result["media"] = media_result
     if refresh_error:
         result["refresh_error"] = refresh_error
     if refresh_failed:

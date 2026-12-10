@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 
@@ -265,6 +266,29 @@ def _mtime(path):
         return 0.0
 
 
+def _decrypt_with_snapshot(raw, src, dst):
+    """微信持续写 WAL 时直接读源库会反复失败，这里先复制稳定副本再解密。
+
+    read_snapshot 要求读取前后文件元数据不变，微信活跃写入时几乎必然变化，
+    3 次重试后抛 ValueError，导致解密镜像长期停留在旧版本（表现为"扫描 0 条"）。
+    复制到临时目录后源库不再变动，解密成功率显著提高。
+    """
+    decrypt_all = _load_decrypt_all()
+    tmpdir = tempfile.mkdtemp(prefix="wi_decrypt_")
+    try:
+        tmp = os.path.join(tmpdir, os.path.basename(src))
+        shutil.copy2(src, tmp)
+        wal = src + "-wal"
+        if os.path.exists(wal):
+            try:
+                shutil.copy2(wal, tmp + "-wal")
+            except OSError:
+                pass
+        return decrypt_all.decrypt_db(raw, tmp, dst)
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
 def refresh_decrypted_shards(progress=None, cancel_check=None):
     """源微信库比解密镜像新时重新解密对应消息分片。
 
@@ -307,6 +331,24 @@ def refresh_decrypted_shards(progress=None, cancel_check=None):
             except Exception as e:
                 last_err = f"{type(e).__name__}: {str(e)[:120]}"
             time.sleep(0.8)
+        # 直接解密失败（微信持续写入导致快照不稳定）→ 复制稳定副本再解密
+        if not ok:
+            for _attempt in range(2):
+                try:
+                    ok = _decrypt_with_snapshot(raw, src, dst)
+                    if ok:
+                        last_err = ""
+                        break
+                except Exception as e:
+                    last_err = f"{type(e).__name__}: {str(e)[:120]}"
+                time.sleep(0.5)
+        if ok:
+            # 明文镜像不应带 WAL/SHM，清理掉避免读到过期日志
+            for suffix in ("-wal", "-shm"):
+                try:
+                    os.remove(dst + suffix)
+                except OSError:
+                    pass
         (refreshed if ok else failed).append(name if ok else f"{name}（{last_err or '解密失败'}）")
     if refreshed:
         load_modules()["db"].reset_caches()

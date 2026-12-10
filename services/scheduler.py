@@ -84,13 +84,6 @@ def run_scheduled(job_id, params, progress, cancel):
     sync_first = bool(params.get("sync", True))
     gids = params.get("group_ids") or None
 
-    # 任务真正开始执行后再登记"今天已跑"。之前是在 _tick 提交时就置位，
-    # 若 queued 任务因重启从未真正执行，当天就不会再触发，联动造成漏报。
-    if params.get("mark_day"):
-        appdb.set_setting("sched_last_sync_date", datetime.now().strftime("%Y-%m-%d"))
-    if params.get("mark_week"):
-        appdb.set_setting("sched_last_week_date", datetime.now().strftime("%Y-%m-%d"))
-
     tr = StepTracker(progress, [
         ("sync", "同步所有会话"),
         ("report", "逐群生成报告"),
@@ -98,23 +91,39 @@ def run_scheduled(job_id, params, progress, cancel):
         ("push", "推送通知"),
     ])
 
+    # 数据是否可信：同步没报错、解密镜像刷新没失败。只有数据可信时，
+    # 「0 份报告」才代表真的没有新消息；否则必须留待当天重试，不能标记已跑。
+    data_ok = True
+
     if sync_first:
         tr.begin("sync", message="正在同步所有会话")
         sync_result = None
         sync_detail = ""
+        def sync_progress(p):
+            # 解密/同步子进度自带 phase 字段，直接展开会与固定值冲突（重复关键字），
+            # 这里显式覆盖，保证外层步骤始终记为 sync。
+            payload = strip_steps(p)
+            payload["phase"] = "sync"
+            tr.update(**payload)
+
         try:
-            sync_result = ingest.sync_all(
-                lambda p: tr.update(phase="sync", **strip_steps(p)), cancel)
+            sync_result = ingest.sync_all(sync_progress, cancel)
         except Exception as e:
             sync_detail = f"同步失败，继续生成报告：{e}"
+            data_ok = False
         if isinstance(sync_result, dict):
-            # 解密失败不再静默：0 条新消息往往就是因为镜像没刷出来
-            if sync_result.get("refresh_error"):
-                tr.update(phase="sync", refresh_error=sync_result["refresh_error"])
-            if sync_result.get("decrypt_failed"):
-                tr.update(phase="sync", decrypt_failed=sync_result["decrypt_failed"])
             sync_detail = (f"同步 {sync_result.get('groups', 0)} 个会话 · "
                            f"扫描 {sync_result.get('scanned', 0)} · 入库 {sync_result.get('inserted', 0)}")
+            # 解密失败不再静默：镜像没刷新会导致「扫描 0 条」从而当天无报告可发
+            if sync_result.get("refresh_error"):
+                sync_detail += f" · 镜像刷新失败：{sync_result['refresh_error']}"
+                data_ok = False
+            failed_shards = sync_result.get("decrypt_failed") or []
+            if failed_shards:
+                sync_detail += f" · {len(failed_shards)} 个分片解密失败：{', '.join(failed_shards[:3])}"
+                data_ok = False
+        elif sync_result is None and sync_detail:
+            data_ok = False
         tr.done(sync_detail)
     else:
         tr.skip("sync", "未启用同步")
@@ -162,7 +171,16 @@ def run_scheduled(job_id, params, progress, cancel):
     tr.done(f"生成 {len(created)} 份 · 跳过 {len(skipped)} 份",
             done=total, total=total, created=len(created), skipped=len(skipped))
 
-    result = {"period": period, "created": created, "skipped": skipped, "push": None}
+    # 报告生成完再登记「今天已跑」：数据可信时标记；数据不可信（同步/解密失败）
+    # 则不标记，让当天后续的 tick 继续重试，避免因一次镜像刷新失败就整天漏报。
+    if data_ok:
+        if params.get("mark_day"):
+            appdb.set_setting("sched_last_sync_date", datetime.now().strftime("%Y-%m-%d"))
+        if params.get("mark_week"):
+            appdb.set_setting("sched_last_week_date", datetime.now().strftime("%Y-%m-%d"))
+
+    result = {"period": period, "created": created, "skipped": skipped, "push": None,
+              "data_ok": data_ok}
 
     scope, scope_ids = _push_scope()
     targets = _pick_targets(created, scope, scope_ids)
@@ -171,7 +189,12 @@ def run_scheduled(job_id, params, progress, cancel):
 
     if not targets or not push:
         tr.skip("zip", "没有可推送的报告")
-        tr.skip("push", "推送范围内没有报告，已生成到报告库" if created else "无需推送")
+        if created:
+            tr.skip("push", "推送范围内没有报告，已生成到报告库")
+        elif not data_ok:
+            tr.skip("push", "同步/解密失败导致无报告，未标记今日已跑，稍后自动重试")
+        else:
+            tr.skip("push", "无需推送")
         tr.finish(result=result)
         return result
 
